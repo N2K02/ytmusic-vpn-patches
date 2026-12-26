@@ -1,3 +1,9 @@
+## [1.0.0-dev.8](https://github.com/N2K02/ytmusic-vpn-patches/compare/v1.0.0-dev.7...v1.0.0-dev.8) (2026-12-26)
+
+### ✨ New Features
+
+* **YouTube Music - Built-in VPN:** Favourite server, more countries, and automatic server updates with a session that stays signed in ([9be8500](https://github.com/N2K02/ytmusic-vpn-patches/commit/9be8500d745eb025f2954dba0b207d7b66599089))
+
 ## [1.0.0-dev.7](https://github.com/N2K02/ytmusic-vpn-patches/compare/v1.0.0-dev.6...v1.0.0-dev.7) (2026-12-26)
 
 ### ✨ New Features
