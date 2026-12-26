@@ -1,3 +1,13 @@
+## [1.0.0-dev.6](https://github.com/N2K02/ytmusic-vpn-patches/compare/v1.0.0-dev.5...v1.0.0-dev.6) (2026-12-26)
+
+### ✨ New Features
+
+* **YouTube Music - Built-in VPN:** New VPN page with connection details, address check and instant server switching ([e2195ca](https://github.com/N2K02/ytmusic-vpn-patches/commit/e2195caa0f41abc0a50832666660084c93ee3e97))
+
+### 🐛 Bug Fixes
+
+* **YouTube Music - Built-in VPN:** Move the VPN to Miscellaneous and add an icon ([0d22142](https://github.com/N2K02/ytmusic-vpn-patches/commit/0d221429309438dc0f9303f779a4305689f0fad6))
+
 ## [1.0.0-dev.5](https://github.com/N2K02/ytmusic-vpn-patches/compare/v1.0.0-dev.4...v1.0.0-dev.5) (2026-12-26)
 
 ### 🐛 Bug Fixes
