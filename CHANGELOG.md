@@ -1,3 +1,9 @@
+## [1.0.0-dev.4](https://github.com/N2K02/ytmusic-vpn-patches/compare/v1.0.0-dev.3...v1.0.0-dev.4) (2026-12-26)
+
+### ✨ New Features
+
+* **YouTube Music - Built-in VPN:** Set up the VPN by signing in to Proton ([216b3a4](https://github.com/N2K02/ytmusic-vpn-patches/commit/216b3a4925e3184687ab644ee1facce5c329a563))
+
 ## [1.0.0-dev.3](https://github.com/N2K02/ytmusic-vpn-patches/compare/v1.0.0-dev.2...v1.0.0-dev.3) (2026-12-26)
 
 ### 🐛 Bug Fixes
