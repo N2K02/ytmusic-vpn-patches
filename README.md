@@ -1,0 +1,37 @@
+# N2K02 YT Music VPN patch
+
+An unofficial patch, compatible with Morphe, that puts a WireGuard VPN inside YouTube Music.
+Only YouTube Music uses it. There is no Android VPN connection, and other apps are unaffected.
+
+## Use it
+
+1. In Morphe Manager, add `https://github.com/N2K02/ytmusic-vpn-patches` as a source, next to the Morphe patches.
+   Turn on pre-releases for it to test versions from the `dev` branch.
+2. Patch YouTube Music with both sources. Include **Built-in VPN**, and include Morphe's **Network proxy**.
+3. In YouTube Music, open Settings > VPN, import a WireGuard `.conf` file and restart the app.
+
+Leave the *setting* of Network proxy off. The patch is only needed so that requests made by other
+Morphe patches, such as stream spoofing, use the VPN too. If the setting is on, the two compete.
+
+## What to expect
+
+- When the VPN is on but down, traffic is blocked instead of connecting directly.
+- "Connected" is only shown after a real handshake with the server.
+- The configuration is encrypted with the Android Keystore and is not part of settings exports.
+- Not covered: Google sign-in and push messages (MicroG is a separate app), Cast, web pages opened by
+  the app, and code that does not use the app's Cronet network stack.
+
+## Build
+
+    cd native && go test ./tunnel && cd ..
+    ANDROID_NDK_HOME=/path/to/ndk native/build-android.sh
+    ./gradlew :extensions:extension:testDebugUnitTest buildAndroid
+
+<!-- PATCHES_START -->
+<!-- PATCHES_END -->
+
+## License
+
+[GNU General Public License v3.0](LICENSE). Uses code of the Morphe patches, see [NOTICE](NOTICE).
+Contains [wireguard-go](https://git.zx2c4.com/wireguard-go) (MIT) and [gVisor](https://gvisor.dev) (Apache 2.0).
+WireGuard is a registered trademark of Jason A. Donenfeld. Not affiliated with Morphe, Google or WireGuard.
