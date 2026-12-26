@@ -80,15 +80,21 @@ final class VpnDetails {
         if (vpn == null || vpn.startsWith("error: ")) {
             return "The check failed: " + (vpn == null ? "no answer" : vpn.substring("error: ".length())) + ".";
         }
-        String seen = "Websites see " + place(vpn) + ".";
+        String seen = "Websites see " + addressPlace(vpn) + ".";
         if (direct == null) return seen + "\n\nYour real address could not be checked, so they were not compared.";
         if (vpn.split(" ")[0].equals(direct.split(" ")[0])) {
             return "Not hidden. " + seen + "\n\nThis is also your address without this VPN.";
         }
-        return "Your address is hidden.\n\n" + seen + "\n\nWithout the VPN they would see " + place(direct) + ".";
+        return "Your address is hidden.\n\n" + seen + "\n\nWithout the VPN they would see " + addressPlace(direct) + ".";
     }
 
-    private static String place(String address) {
+    /** @return The country of a Proton server, or the name of another VPN. */
+    static String place(String name) {
+        String country = country(name);
+        return country == null ? name : country;
+    }
+
+    private static String addressPlace(String address) {
         String[] parts = address.split(" ");
         String country = parts.length > 1 ? countryOfCode(parts[1]) : null;
         return parts[0] + (country == null ? "" : " in " + country);

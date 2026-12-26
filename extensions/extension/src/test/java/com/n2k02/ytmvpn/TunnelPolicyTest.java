@@ -1,6 +1,7 @@
 package com.n2k02.ytmvpn;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -39,6 +40,19 @@ public class TunnelPolicyTest {
             assertTrue(describe(true, true, true, status).text.contains("offline"));
         }
         assertTrue(describe(true, true, true, "error: no route").text.contains("no route"));
+    }
+
+    @Test
+    public void noticesAFailedSwitch() {
+        TunnelPolicy.Status good = describe(true, true, true, "connected");
+        TunnelPolicy.Status switching = describe(true, true, true, "switching");
+        assertEquals("Switching…", switching.title);
+        assertEquals(TunnelPolicy.Level.WAITING, switching.level);
+        assertTrue(TunnelPolicy.switchFailed("us", "jp", good));
+        assertFalse(TunnelPolicy.switchFailed("us", "us", good));
+        // Not decided yet.
+        assertFalse(TunnelPolicy.switchFailed("us", "jp", switching));
+        assertFalse(TunnelPolicy.switchFailed("us", null, good));
     }
 
     @Test

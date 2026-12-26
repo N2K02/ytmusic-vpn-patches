@@ -35,6 +35,15 @@ final class TunnelPolicy {
         return mainProcess && port > 0 && port <= 65535 ? port : BLOCKED_PORT;
     }
 
+    /**
+     * @param wanted The VPN that the user switched to.
+     * @param active The VPN in use, or null.
+     * @return Whether the switch did not work, so that another VPN is used instead.
+     */
+    static boolean switchFailed(String wanted, String active, Status status) {
+        return status.level == Level.GOOD && active != null && !active.equals(wanted);
+    }
+
     /** @param applied Whether the app was started with the VPN on. */
     static Status describe(boolean enabled, boolean hasConfig, boolean applied, String nativeStatus) {
         if (enabled != applied) {
@@ -49,6 +58,9 @@ final class TunnelPolicy {
         }
         if ("connected".equals(nativeStatus) || "idle".equals(nativeStatus)) {
             return new Status(Level.GOOD, "Connected", "YouTube Music is using the VPN.");
+        }
+        if ("switching".equals(nativeStatus)) {
+            return new Status(Level.WAITING, "Switching…", "Music can pause for a moment.");
         }
         if ("connecting".equals(nativeStatus)) {
             return new Status(Level.WAITING, "Connecting…", "YouTube Music stays offline until the VPN is up.");

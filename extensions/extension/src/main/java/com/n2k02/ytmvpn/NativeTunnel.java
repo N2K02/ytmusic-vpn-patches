@@ -18,7 +18,7 @@ final class NativeTunnel {
      */
     static native int start(String configs, String user, String password);
 
-    /** @return "connected", "idle", "connecting" or "error: reason". */
+    /** @return "connected", "idle", "connecting", "switching" or "error: reason". */
     static native String status();
 
     /** Blocks for up to about 30 seconds. @return Milliseconds, or -1 if the VPN does not work. */
@@ -39,6 +39,14 @@ final class NativeTunnel {
     /** Blocks. @return The address and country that websites see through the VPN, or "error: reason". */
     static native String address();
 
-    /** Switches to this VPN, or connects again. @return False if it was added after the app started. */
+    /** Switches to this VPN, or connects again. @return False if the VPN is not running. */
     static native boolean use(String config);
+
+    /**
+     * Replaces the VPNs while running. The connection is kept if its VPN is still included.
+     *
+     * @param configs As for {@link #start}.
+     * @return False if the VPN is not running.
+     */
+    static native boolean update(String configs);
 }

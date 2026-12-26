@@ -75,3 +75,11 @@ JNI(jboolean, use)(JNIEnv *env, jclass type, jstring config) {
     (*env)->ReleaseStringUTFChars(env, config, c);
     return result;
 }
+
+JNI(jboolean, update)(JNIEnv *env, jclass type, jstring configs) {
+    const char *c = (*env)->GetStringUTFChars(env, configs, NULL);
+    if (c == NULL) return JNI_FALSE;
+    jboolean result = goUpdate((char *) c) ? JNI_TRUE : JNI_FALSE;
+    (*env)->ReleaseStringUTFChars(env, configs, c);
+    return result;
+}

@@ -85,10 +85,11 @@ final class VpnList {
         vpns.add(added);
     }
 
-    /** Puts new VPNs on top, in this order. They replace the ones with the same name. */
-    void addFirst(List<Vpn> added) {
-        for (Vpn vpn : added) vpns.removeIf(old -> old.name.equals(vpn.name));
-        vpns.addAll(0, added);
+    /** Puts new Proton servers on top, in this order. They replace the previous ones. */
+    void setProton(List<Vpn> servers) {
+        removeProton();
+        for (Vpn vpn : servers) vpns.removeIf(old -> old.name.equals(vpn.name));
+        vpns.addAll(0, servers);
     }
 
     void remove(String config) {

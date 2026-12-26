@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -25,10 +26,11 @@ func (t *Tunnel) Address(url string) (ip, country string, err error) {
 	if s == nil {
 		return "", "", errors.New("the VPN is not connected")
 	}
+	dial := func(ctx context.Context, _, target string) (net.Conn, error) { return s.dial(ctx, target) }
 	client := &http.Client{
 		Timeout: dialTimeout,
 		Transport: &http.Transport{
-			DialContext:       s.net.DialContext,
+			DialContext:       dial,
 			TLSClientConfig:   &tls.Config{RootCAs: certificates()},
 			DisableKeepAlives: true,
 		},

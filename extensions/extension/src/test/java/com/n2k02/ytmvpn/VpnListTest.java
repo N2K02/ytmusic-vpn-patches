@@ -89,13 +89,13 @@ public class VpnListTest {
     }
 
     @Test
-    public void newVpnsReplaceTheSameServerAndGoFirst() {
-        VpnList list = list("mine", "Proton A");
-        list.addFirst(java.util.Arrays.asList(
-                new VpnList.Vpn("Proton B", "new b", VpnList.NOT_TESTED),
-                new VpnList.Vpn("Proton A", "new a", VpnList.NOT_TESTED)));
-        assertEquals("Proton B Proton A mine", names(list));
-        assertEquals("new b\u001enew a\u001econfig mine", list.configs());
+    public void newProtonServersReplaceTheOldOnes() {
+        VpnList list = list("Home", "Proton US-FREE#1", "Proton JP-FREE#1");
+        list.setProton(java.util.Arrays.asList(
+                new VpnList.Vpn("Proton NL-FREE#2", "new nl", VpnList.NOT_TESTED),
+                new VpnList.Vpn("Proton JP-FREE#1", "new jp", VpnList.NOT_TESTED)));
+        assertEquals("Proton NL-FREE#2 Proton JP-FREE#1 Home", names(list));
+        assertEquals("new nl\u001enew jp\u001econfig Home", list.configs());
     }
 
     @Test

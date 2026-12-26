@@ -21,7 +21,6 @@ type peer struct {
 	publicKey, presharedKey string // Hex, as the WireGuard UAPI expects.
 	endpoint                string
 	allowedIPs              []netip.Prefix
-	keepalive               int
 }
 
 // Config is a parsed wg-quick configuration.
@@ -119,8 +118,8 @@ func Parse(text string) (*Config, error) {
 			if strings.EqualFold(value, "off") {
 				break
 			}
-			p.keepalive, err = strconv.Atoi(value)
-			if err == nil && (p.keepalive < 0 || p.keepalive > 65535) {
+			var seconds int
+			if seconds, err = strconv.Atoi(value); err == nil && (seconds < 0 || seconds > 65535) {
 				err = fmt.Errorf("out of range")
 			}
 		default:
@@ -158,6 +157,11 @@ func Parse(text string) (*Config, error) {
 	return c, nil
 }
 
+// same tells if both use the same key with the same server. One key can be used with several.
+func (c *Config) same(other *Config) bool {
+	return other != nil && c.privateKey == other.privateKey && c.peers[0].endpoint == other.peers[0].endpoint
+}
+
 // uapi builds the device configuration. resolve turns a host:port into an ip:port.
 func (c *Config) uapi(resolve func(string) (string, error)) (string, error) {
 	var b strings.Builder
@@ -171,7 +175,9 @@ func (c *Config) uapi(resolve func(string) (string, error)) (string, error) {
 		if p.presharedKey != "" {
 			fmt.Fprintf(&b, "preshared_key=%s\n", p.presharedKey)
 		}
-		fmt.Fprintf(&b, "endpoint=%s\npersistent_keepalive_interval=%d\n", endpoint, p.keepalive)
+		// PersistentKeepalive is left out on purpose. It is for reaching a device from outside, and
+		// would wake up the radio of the phone every 25 seconds, even without music.
+		fmt.Fprintf(&b, "endpoint=%s\n", endpoint)
 		for _, prefix := range p.allowedIPs {
 			fmt.Fprintf(&b, "allowed_ip=%s\n", prefix)
 		}

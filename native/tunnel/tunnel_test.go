@@ -14,9 +14,12 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"golang.org/x/net/dns/dnsmessage"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
 	"golang.zx2c4.com/wireguard/tun/netstack"
@@ -46,12 +49,15 @@ func TestParse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.addresses) != 2 || len(c.dns) != 1 || c.mtu != defaultMTU || c.peers[0].keepalive != 25 {
+	if len(c.addresses) != 2 || len(c.dns) != 1 || c.mtu != defaultMTU {
 		t.Fatalf("unexpected config: %d %d %d", len(c.addresses), len(c.dns), c.mtu)
 	}
 	out, err := c.uapi(func(e string) (string, error) { return e, nil })
 	if err != nil {
 		t.Fatal(err)
+	}
+	if strings.Contains(out, "keepalive") {
+		t.Error("would keep the radio awake")
 	}
 	for _, want := range []string{"endpoint=192.0.2.1:51820\n", "allowed_ip=0.0.0.0/0\n", "allowed_ip=::/0\n"} {
 		if !strings.Contains(out, want) {
@@ -108,11 +114,16 @@ func TestHandshakeIsRecent(t *testing.T) {
 
 // fakeServer is a real WireGuard peer with a web server that exists only inside the tunnel.
 func fakeServer(t *testing.T) string {
-	conf, _ := stoppableServer(t)
+	conf, _, _ := server(t)
 	return conf
 }
 
 func stoppableServer(t *testing.T) (conf string, stop func()) {
+	conf, stop, _ = server(t)
+	return
+}
+
+func server(t *testing.T) (conf string, stop func(), inside *netstack.Net) {
 	t.Helper()
 	serverKey, clientKey := key(t), key(t)
 	addr := netip.MustParseAddr("10.9.0.1")
@@ -164,7 +175,7 @@ func stoppableServer(t *testing.T) (conf string, stop func()) {
 		}
 	}()
 	return fmt.Sprintf("[Interface]\nPrivateKey=%s\nAddress=10.9.0.2/32\n[Peer]\nPublicKey=%s\nEndpoint=127.0.0.1:%d\nAllowedIPs=0.0.0.0/0\n",
-		b64(clientKey.Bytes()), b64(serverKey.PublicKey().Bytes()), port), dev.Close
+		b64(clientKey.Bytes()), b64(serverKey.PublicKey().Bytes()), port), dev.Close, stack
 }
 
 func start(t *testing.T, conf string) *Tunnel {
@@ -318,17 +329,17 @@ func TestSkipsAVPNThatDoesNotWork(t *testing.T) {
 func TestSwitchesWhenTheVPNDies(t *testing.T) {
 	first, stop := stoppableServer(t)
 	tunnel := startAll(t, parse(t, first), parse(t, fakeServer(t)))
-	if _, _, code := connect(t, tunnel, testProbe, "secret"); code != 200 || tunnel.Active() != 0 {
+	waitFor(t, "first", func() bool { return tunnel.Status() == "connected" && tunnel.Active() == 0 })
+	time.Sleep(200 * time.Millisecond) // Let the first check finish.
+	stop()
+	// The connection that notices it is not lost, but continues with the next server.
+	began := time.Now()
+	if _, _, code := connect(t, tunnel, testProbe, "secret"); code != 200 || tunnel.Active() != 1 {
 		t.Fatalf("code %d active %d", code, tunnel.Active())
 	}
-	stop()
-	deadline := time.Now().Add(60 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, _, code := connect(t, tunnel, testProbe, "secret"); code == 200 && tunnel.Active() == 1 {
-			return
-		}
+	if took := time.Since(began); took > slowDial+suspectPause+probeTimeout {
+		t.Fatal(took)
 	}
-	t.Fatalf("did not switch, status %q", tunnel.Status())
 }
 
 func TestMeasures(t *testing.T) {
@@ -345,10 +356,10 @@ func TestMeasuringTheActiveVPNKeepsItConnected(t *testing.T) {
 	config := parse(t, fakeServer(t))
 	tunnel := startAll(t, config)
 	c, r, _ := connect(t, tunnel, testProbe, "secret")
-	if tunnel.Find(config) != 0 || tunnel.Find(deadConfig(t)) != -1 {
-		t.Fatal("find")
+	if !tunnel.IsActive(config) || tunnel.IsActive(deadConfig(t)) {
+		t.Fatal("active")
 	}
-	if _, err := tunnel.Test(0); err != nil {
+	if _, err := tunnel.Test(config); err != nil {
 		t.Fatal(err)
 	}
 	fmt.Fprint(c, "x")
@@ -415,26 +426,269 @@ func waitFor(t *testing.T, what string, done func() bool) {
 }
 
 func TestSwitchesWhenTheUserWants(t *testing.T) {
-	tunnel := startAll(t, parse(t, fakeServer(t)), parse(t, fakeServer(t)))
-	waitFor(t, "first", func() bool { return tunnel.Active() == 0 })
-	tunnel.Use(1)
-	waitFor(t, "second", func() bool { return tunnel.Active() == 1 })
+	first, second := parse(t, fakeServer(t)), parse(t, fakeServer(t))
+	tunnel := startAll(t, first, second)
+	waitFor(t, "first", func() bool { return tunnel.Status() == "connected" && tunnel.Active() == 0 })
+	if !tunnel.Use(second) || tunnel.Status() != "switching" {
+		t.Fatal(tunnel.Status())
+	}
+	waitFor(t, "second", func() bool { return tunnel.Status() == "connected" && tunnel.Active() == 1 })
 	if _, _, code := connect(t, tunnel, testProbe, "secret"); code != 200 {
 		t.Fatal(code)
 	}
-	tunnel.Use(0)
+	tunnel.Use(first)
 	waitFor(t, "first again", func() bool { return tunnel.Active() == 0 })
 
 	// Using the same one connects again.
 	before := tunnel.current()
-	tunnel.Use(0)
-	waitFor(t, "a new session", func() bool { s := tunnel.current(); return s != nil && s != before && s.index == 0 })
+	tunnel.Use(first)
+	waitFor(t, "a new session", func() bool { s := tunnel.current(); return s != nil && s != before && s.config == first })
+	if tunnel.Use(deadConfig(t)) {
+		t.Fatal("accepted an unknown one")
+	}
 }
 
-func TestSwitchingToADeadVPNFallsBack(t *testing.T) {
-	tunnel := startAll(t, parse(t, fakeServer(t)), deadConfig(t))
-	waitFor(t, "first", func() bool { return tunnel.Active() == 0 })
-	tunnel.Use(1)
-	waitFor(t, "disconnect", func() bool { return tunnel.Active() == -1 })
-	waitFor(t, "fall back", func() bool { return tunnel.Active() == 0 })
+func TestSwitchingToADeadVPNGoesBack(t *testing.T) {
+	other, worked, dead := parse(t, fakeServer(t)), parse(t, fakeServer(t)), deadConfig(t)
+	tunnel := startAll(t, other, worked, dead)
+	tunnel.Use(worked)
+	waitFor(t, "worked", func() bool { return tunnel.Status() == "connected" && tunnel.Active() == 1 })
+	tunnel.Use(dead)
+	waitFor(t, "switching", func() bool { return tunnel.Active() == -1 && tunnel.Status() == "switching" })
+	// Not to the first in the list, but to the one that was in use.
+	waitFor(t, "going back", func() bool { return tunnel.Active() >= 0 })
+	if tunnel.Active() != 1 {
+		t.Fatal(tunnel.Active())
+	}
+}
+
+func TestANewChoiceDoesNotWaitForADeadVPN(t *testing.T) {
+	good, dead := parse(t, fakeServer(t)), deadConfig(t)
+	tunnel := startAll(t, dead, good)
+	time.Sleep(200 * time.Millisecond)
+	began := time.Now()
+	tunnel.Use(good)
+	waitFor(t, "good", func() bool { return tunnel.Active() == 1 })
+	if took := time.Since(began); took > handshakeTimeout {
+		t.Fatal(took)
+	}
+}
+
+func TestUpdateWhileRunning(t *testing.T) {
+	first, second := parse(t, fakeServer(t)), parse(t, fakeServer(t))
+	tunnel := startAll(t, first)
+	waitFor(t, "first", func() bool { return tunnel.Status() == "connected" })
+	before := tunnel.current()
+	tunnel.Update([]*Config{second, first})
+	time.Sleep(300 * time.Millisecond)
+	if tunnel.current() != before || tunnel.Active() != 1 {
+		t.Fatal("the connection was not kept")
+	}
+	if !tunnel.Use(second) {
+		t.Fatal("the new one is unknown")
+	}
+	waitFor(t, "second", func() bool { return tunnel.IsActive(second) && tunnel.Status() == "connected" })
+	tunnel.Update([]*Config{first})
+	waitFor(t, "the removed one is left", func() bool { return tunnel.IsActive(first) })
+	tunnel.Update(nil)
+	waitFor(t, "disconnected", func() bool { return tunnel.Active() == -1 && tunnel.current() == nil })
+}
+
+// The first packet can get lost, which must not cost the 5 seconds that WireGuard waits.
+func TestALostHandshakeIsRepeatedQuickly(t *testing.T) {
+	conf := fakeServer(t)
+	real := parse(t, conf).peers[0].endpoint
+	relay, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relay.Close()
+	go func() {
+		upstream := map[string]net.Conn{}
+		buffer := make([]byte, 2048)
+		lost := ""
+		for {
+			n, from, err := relay.ReadFrom(buffer)
+			if err != nil {
+				return
+			}
+			if lost == "" {
+				lost = from.String()
+			}
+			if from.String() == lost {
+				continue // Everything of the first device gets lost.
+			}
+			c := upstream[from.String()]
+			if c == nil {
+				if c, err = net.Dial("udp4", real); err != nil {
+					return
+				}
+				upstream[from.String()] = c
+				go func() {
+					answer := make([]byte, 2048)
+					for {
+						n, err := c.Read(answer)
+						if err != nil {
+							return
+						}
+						_, _ = relay.WriteTo(answer[:n], from)
+					}
+				}()
+			}
+			_, _ = c.Write(buffer[:n])
+		}
+	}()
+	began := time.Now()
+	tunnel := start(t, strings.Replace(conf, real, relay.LocalAddr().String(), 1))
+	waitFor(t, "connected", func() bool { return tunnel.Status() == "connected" })
+	if took := time.Since(began); took < handshakeTimeout || took > handshakeTimeout+time.Second {
+		t.Fatal(took)
+	}
+}
+
+func TestNamesAreAskedOnce(t *testing.T) {
+	var asked atomic.Int32
+	conf := fakeServerWithDNS(t, &asked)
+	tunnel := start(t, conf)
+	waitFor(t, "connected", func() bool { return tunnel.Status() == "connected" })
+	for range 3 {
+		if _, _, code := connect(t, tunnel, "echo.test:443", "secret"); code != 200 {
+			t.Fatal(code)
+		}
+	}
+	if n := asked.Load(); n != 1 {
+		t.Fatalf("asked %d times", n)
+	}
+	// An address that stopped working is asked for again.
+	if _, _, code := connect(t, tunnel, "echo.test:81", "secret"); code != 502 {
+		t.Fatal(code)
+	}
+	if _, _, code := connect(t, tunnel, "echo.test:443", "secret"); code != 200 {
+		t.Fatal(code)
+	}
+	if n := asked.Load(); n != 2 {
+		t.Fatalf("asked %d times", n)
+	}
+}
+
+func fakeServerWithDNS(t *testing.T, asked *atomic.Int32) string {
+	t.Helper()
+	conf, _, stack := server(t)
+	dns, err := stack.ListenUDP(&net.UDPAddr{Port: 53})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		buffer := make([]byte, 1500)
+		for {
+			n, from, err := dns.ReadFrom(buffer)
+			if err != nil {
+				return
+			}
+			var m dnsmessage.Message
+			if m.Unpack(buffer[:n]) != nil || len(m.Questions) != 1 {
+				continue
+			}
+			q := m.Questions[0]
+			m.Response = true
+			m.Additionals = nil
+			if q.Name.String() == "echo.test." && q.Type == dnsmessage.TypeA {
+				asked.Add(1)
+				m.Answers = []dnsmessage.Resource{{
+					Header: dnsmessage.ResourceHeader{Name: q.Name, Type: q.Type, Class: q.Class, TTL: 60},
+					Body:   &dnsmessage.AResource{A: [4]byte{10, 9, 0, 1}},
+				}}
+			} else {
+				m.RCode = dnsmessage.RCodeNameError
+			}
+			if answer, err := m.Pack(); err == nil {
+				_, _ = dns.WriteTo(answer, from)
+			}
+		}
+	}()
+	return strings.Replace(conf, "[Peer]", "DNS=10.9.0.1\n[Peer]", 1)
+}
+
+func TestLogsReasonsWithoutSecrets(t *testing.T) {
+	var mu sync.Mutex
+	var lines []string
+	before := Log
+	Log = func(line string) { mu.Lock(); defer mu.Unlock(); lines = append(lines, line) }
+	conf := fakeServer(t)
+	tunnel := startAll(t, deadConfig(t), parse(t, conf))
+	waitFor(t, "connected", func() bool { return tunnel.Status() == "connected" })
+	tunnel.Close()
+	Log = before
+	mu.Lock()
+	defer mu.Unlock()
+	text := strings.Join(lines, "\n")
+	for _, want := range []string{"Server 1 of 2: the server does not answer", "Server 2 of 2 answered after", "Server 2 of 2 works"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in %q", want, text)
+		}
+	}
+	if strings.Contains(text, "127.0.0.1") || strings.Contains(text, "10.9.") {
+		t.Errorf("logs an address: %q", text)
+	}
+}
+
+// Every round trip to a distant server is noticed when the app opens. The handshake, the lookup
+// of the name and the connection need 3, and nothing may be added to that.
+func TestOpensQuicklyWithADistantServer(t *testing.T) {
+	const oneWay = 150 * time.Millisecond
+	var asked atomic.Int32
+	conf := fakeServerWithDNS(t, &asked)
+	real := parse(t, conf).peers[0].endpoint
+	relay, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relay.Close()
+	upstream, err := net.Dial("udp4", real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upstream.Close()
+	var client atomic.Value
+	later := func(data []byte, send func([]byte)) {
+		data = bytes.Clone(data)
+		time.AfterFunc(oneWay, func() { send(data) })
+	}
+	go func() {
+		buffer := make([]byte, 2048)
+		for {
+			n, from, err := relay.ReadFrom(buffer)
+			if err != nil {
+				return
+			}
+			client.Store(from)
+			later(buffer[:n], func(d []byte) { _, _ = upstream.Write(d) })
+		}
+	}()
+	go func() {
+		buffer := make([]byte, 2048)
+		for {
+			n, err := upstream.Read(buffer)
+			if err != nil {
+				return
+			}
+			later(buffer[:n], func(d []byte) { _, _ = relay.WriteTo(d, client.Load().(net.Addr)) })
+		}
+	}()
+
+	began := time.Now()
+	tunnel := start(t, strings.Replace(conf, real, relay.LocalAddr().String(), 1))
+	if _, _, code := connect(t, tunnel, "echo.test:443", "secret"); code != 200 {
+		t.Fatal(code)
+	}
+	first := time.Since(began)
+	began = time.Now()
+	if _, _, code := connect(t, tunnel, "echo.test:443", "secret"); code != 200 {
+		t.Fatal(code)
+	}
+	second := time.Since(began)
+	t.Logf("first %v, second %v", first, second)
+	if first > 7*oneWay+oneWay/2 || second > 3*oneWay {
+		t.Fatalf("first %v, second %v", first, second)
+	}
 }

@@ -27,7 +27,9 @@ Morphe patches, such as stream spoofing, use the VPN too. If the setting is on, 
 - When the VPN is on but down, traffic is blocked instead of connecting directly.
 - If the VPN in use stops working, the next one in the list takes over by itself.
 - "Connected" is only shown after a real handshake with the server.
-- Servers can be switched without restarting the app.
+- Servers can be switched without restarting the app. If the chosen one does not respond, the one that
+  worked before is used again.
+- The log (tag `N2K02 VPN`) tells why a server failed. It never contains keys, addresses or websites.
 - **Check that I'm hidden** asks Cloudflare which address it sees, once through the VPN and once directly,
   and compares the two. It only runs when tapped.
 - Configurations are encrypted with the Android Keystore and are not part of settings exports.

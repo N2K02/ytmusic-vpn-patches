@@ -145,11 +145,13 @@ public final class ProtonLoginActivity extends Activity {
     private void finishSetup(ProtonSession session, List<VpnList.Vpn> created) {
         if (closed) return;
         VpnStore store = new VpnStore(this);
+        boolean running;
         try {
             VpnList list = store.load();
-            list.addFirst(created);
+            list.setProton(created);
             store.save(list);
-        } catch (Exception ex) {
+            running = VpnPatch.update(list) && store.isEnabled() && NativeTunnel.use(created.get(0).config);
+        } catch (Exception | LinkageError ex) {
             Log.e(VpnPatch.TAG, "Save failure", ex);
             busy = false;
             attempts = MAX_ATTEMPTS;
@@ -158,6 +160,11 @@ public final class ProtonLoginActivity extends Activity {
         }
         store.setEnabled(true);
         forget(session);
+        if (running) {
+            Toast.makeText(this, "New Proton servers are ready", Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
         Toast.makeText(this, "Proton VPN is ready. Restarting…", Toast.LENGTH_LONG).show();
         VpnPatch.restart(this);
     }

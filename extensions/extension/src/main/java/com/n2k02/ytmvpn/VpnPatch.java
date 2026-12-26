@@ -117,6 +117,16 @@ public final class VpnPatch {
         Runtime.getRuntime().exit(0);
     }
 
+    /** Lets a running VPN know about added, removed and sorted servers. @return Whether it is running. */
+    static boolean update(VpnList list) {
+        try {
+            return isApplied() && NativeTunnel.update(list.configs());
+        } catch (LinkageError ex) {
+            Log.e(TAG, "Update failure", ex);
+            return false;
+        }
+    }
+
     static String nativeStatus() {
         try {
             return NativeTunnel.status();

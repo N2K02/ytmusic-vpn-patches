@@ -38,6 +38,7 @@ public final class VpnSettingsActivity extends Activity implements VpnPage.Actio
     private VpnPage page;
     private String progress; // Set while something runs in the background.
     private boolean resumed;
+    private VpnList.Vpn switchingTo; // Until it is known whether it works.
     private String measured; // The configuration whose response time was measured on this visit.
 
     @Override
@@ -86,6 +87,7 @@ public final class VpnSettingsActivity extends Activity implements VpnPage.Actio
         if (applied) {
             for (VpnList.Vpn vpn : state.vpns) if (isActive(vpn)) state.active = vpn;
         }
+        if (switchingTo != null) finishSwitch(state);
         if (state.status.level == TunnelPolicy.Level.GOOD) {
             state.details = VpnDetails.parse(VpnPatch.nativeDetails(),
                     state.active == null ? null : state.active.name, state.active == null ? 0 : state.active.speed);
@@ -95,6 +97,23 @@ public final class VpnSettingsActivity extends Activity implements VpnPage.Actio
         }
         page.show(state);
         if (resumed) handler.postDelayed(refresh, REFRESH_MILLISECONDS);
+    }
+
+    /** Only a server that works becomes the first choice, so that the app does not open with a dead one. */
+    private void finishSwitch(VpnPage.State state) {
+        if (state.status.level != TunnelPolicy.Level.GOOD || state.active == null) return;
+        VpnList.Vpn wanted = switchingTo;
+        switchingTo = null;
+        if (TunnelPolicy.switchFailed(wanted.config, state.active.config, state.status)) {
+            Log.i(VpnPatch.TAG, wanted.name + " did not work, using " + state.active.name);
+            list.setSpeed(wanted.config, VpnList.FAILED);
+            message(VpnDetails.place(wanted.name) + " did not respond. Back on "
+                    + VpnDetails.place(state.active.name) + ".");
+        }
+        list.prefer(state.active.config);
+        save();
+        state.vpns = list.all();
+        for (VpnList.Vpn vpn : state.vpns) if (vpn.config.equals(state.active.config)) state.active = vpn;
     }
 
     private static boolean isActive(VpnList.Vpn vpn) {
@@ -195,19 +214,21 @@ public final class VpnSettingsActivity extends Activity implements VpnPage.Actio
 
     /** Switches at once if the VPN is running, or else turns it on. */
     private void use(VpnList.Vpn vpn) {
-        list.prefer(vpn.config);
-        if (!save()) return;
         measured = null;
         boolean switched = false;
         try {
             switched = VpnPatch.isApplied() && store.isEnabled() && NativeTunnel.use(vpn.config);
+            if (switched) Log.i(VpnPatch.TAG, "Switching to " + vpn.name);
         } catch (LinkageError ex) {
             Log.e(VpnPatch.TAG, "Switch failure", ex);
         }
         if (switched) {
+            switchingTo = vpn;
             refresh();
             return;
         }
+        list.prefer(vpn.config);
+        if (!save()) return;
         store.setEnabled(true);
         refresh();
         dialog().setMessage("Restart YouTube Music to use " + vpn.name + "?")
@@ -293,8 +314,7 @@ public final class VpnSettingsActivity extends Activity implements VpnPage.Actio
         refresh();
         if (gone()) return;
         VpnList.Vpn best = list.all().get(0);
-        String country = VpnDetails.country(best.name);
-        message((country == null ? best.name : country) + " is the fastest (" + best.speed + " ms)");
+        message(VpnDetails.place(best.name) + " is the fastest (" + best.speed + " ms)");
         if (VpnPatch.isApplied() && isActive(best)) return;
         use(best);
     }
@@ -358,6 +378,7 @@ public final class VpnSettingsActivity extends Activity implements VpnPage.Actio
     private boolean save() {
         try {
             store.save(list);
+            VpnPatch.update(list);
             return true;
         } catch (Exception ex) {
             Log.e(VpnPatch.TAG, "Save failure", ex);

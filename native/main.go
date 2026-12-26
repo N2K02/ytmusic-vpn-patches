@@ -44,18 +44,33 @@ func goStart(configs, user, password *C.char) C.int {
 	if current != nil {
 		return C.int(current.Port())
 	}
-	var parsed []*tunnel.Config
-	for _, text := range strings.Split(C.GoString(configs), separator) {
-		if config, err := tunnel.Parse(text); err == nil {
-			parsed = append(parsed, config)
-		}
-	}
-	started, err := tunnel.Start(parsed, tunnel.ProbeTarget, C.GoString(user), C.GoString(password))
+	started, err := tunnel.Start(parse(C.GoString(configs)), tunnel.ProbeTarget, C.GoString(user), C.GoString(password))
 	if err != nil {
 		return 0
 	}
 	current = started
 	return C.int(current.Port())
+}
+
+// goUpdate replaces the configurations of the running VPN. It returns 0 if it is not running.
+//
+//export goUpdate
+func goUpdate(configs *C.char) C.int {
+	running := get()
+	if running == nil {
+		return 0
+	}
+	running.Update(parse(C.GoString(configs)))
+	return 1
+}
+
+func parse(configs string) (parsed []*tunnel.Config) {
+	for _, text := range strings.Split(configs, separator) {
+		if config, err := tunnel.Parse(text); err == nil {
+			parsed = append(parsed, config)
+		}
+	}
+	return
 }
 
 // goTest returns the response time in milliseconds, or -1 if the VPN does not work.
@@ -68,8 +83,8 @@ func goTest(text *C.char) C.int {
 	}
 	running := get()
 	var took time.Duration
-	if index := find(running, config); index >= 0 {
-		took, err = running.Test(index)
+	if running != nil {
+		took, err = running.Test(config)
 	} else {
 		took, err = tunnel.Test(context.Background(), config, tunnel.ProbeTarget)
 	}
@@ -79,8 +94,7 @@ func goTest(text *C.char) C.int {
 	return C.int(max(1, took.Milliseconds()))
 }
 
-// goUse switches to a configuration without a restart. It returns 0 if the running VPN does not
-// know it, as it was added later.
+// goUse switches to a configuration without a restart. It returns 0 if the VPN is not running.
 //
 //export goUse
 func goUse(text *C.char) C.int {
@@ -88,13 +102,10 @@ func goUse(text *C.char) C.int {
 	if err != nil {
 		return 0
 	}
-	running := get()
-	index := find(running, config)
-	if index < 0 {
-		return 0
+	if running := get(); running != nil && running.Use(config) {
+		return 1
 	}
-	running.Use(index)
-	return 1
+	return 0
 }
 
 // goIsActive tells if this configuration is the one in use.
@@ -105,8 +116,7 @@ func goIsActive(text *C.char) C.int {
 	if err != nil {
 		return 0
 	}
-	running := get()
-	if index := find(running, config); index >= 0 && running.Active() == index {
+	if running := get(); running != nil && running.IsActive(config) {
 		return 1
 	}
 	return 0
@@ -168,13 +178,6 @@ func get() *tunnel.Tunnel {
 	mu.Lock()
 	defer mu.Unlock()
 	return current
-}
-
-func find(running *tunnel.Tunnel, config *tunnel.Config) int {
-	if running == nil {
-		return -1
-	}
-	return running.Find(config)
 }
 
 func main() {}

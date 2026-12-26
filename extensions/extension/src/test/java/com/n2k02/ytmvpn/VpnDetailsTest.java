@@ -32,6 +32,8 @@ public class VpnDetailsTest {
     public void onlyTellsTheCountryOfProtonServers() {
         assertEquals("Netherlands", VpnDetails.country("Proton NL-FREE#235"));
         assertEquals("United States", VpnDetails.country("Proton US-CA#12"));
+        assertEquals("Japan", VpnDetails.place("Proton JP-FREE#14"));
+        assertEquals("Home", VpnDetails.place("Home"));
         assertEquals("United Kingdom", VpnDetails.country("Proton UK#3"));
         for (String name : new String[]{"My VPN", "NL-FREE#1", "Proton", ""}) {
             assertNull(name, VpnDetails.country(name));

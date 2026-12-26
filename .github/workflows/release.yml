@@ -50,6 +50,10 @@ jobs:
       - name: Test the extension and the patch
         run: ./gradlew :extensions:extension:testDebugUnitTest :patches:test --no-daemon
 
+      # The tests build the previous version, which must not be part of the release.
+      - name: Remove the test build
+        run: find patches/build/libs -name '*.mpp' -delete
+
       # Semantic release runs its own Gradle build command.
       # Only dev and main branch will generate a release as specified by .releaserc
       - name: Release
