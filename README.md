@@ -8,7 +8,9 @@ Only YouTube Music uses it. There is no Android VPN connection, and other apps a
 1. In Morphe Manager, add `https://github.com/N2K02/ytmusic-vpn-patches` as a source, next to the Morphe patches.
    Turn on pre-releases for it to test versions from the `dev` branch.
 2. Patch YouTube Music with both sources. Include **Built-in VPN**, and include Morphe's **Network proxy**.
-3. In YouTube Music, open Settings > VPN, import a WireGuard `.conf` file and restart the app.
+3. In YouTube Music, open Settings > VPN and import one or more WireGuard `.conf` files.
+   **Get a free VPN** opens Proton VPN, where the free plan can create them.
+4. The VPNs are tested, and the fastest is offered. **Find the best VPN** tests them again.
 
 Leave the *setting* of Network proxy off. The patch is only needed so that requests made by other
 Morphe patches, such as stream spoofing, use the VPN too. If the setting is on, the two compete.
@@ -16,8 +18,9 @@ Morphe patches, such as stream spoofing, use the VPN too. If the setting is on, 
 ## What to expect
 
 - When the VPN is on but down, traffic is blocked instead of connecting directly.
+- If the VPN in use stops working, the next one in the list takes over by itself.
 - "Connected" is only shown after a real handshake with the server.
-- The configuration is encrypted with the Android Keystore and is not part of settings exports.
+- Configurations are encrypted with the Android Keystore and are not part of settings exports.
 - Not covered: Google sign-in and push messages (MicroG is a separate app), Cast, web pages opened by
   the app, and code that does not use the app's Cronet network stack.
 

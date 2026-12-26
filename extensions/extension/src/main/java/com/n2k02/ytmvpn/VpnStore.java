@@ -20,7 +20,7 @@ import javax.crypto.spec.GCMParameterSpec;
 
 /**
  * Keeps the settings in a preferences file of their own, so the exports of other patches never
- * include them. The configuration holds a private key and is encrypted with the Android Keystore.
+ * include them. The configurations hold private keys and are encrypted with the Android Keystore.
  */
 @SuppressLint("ApplySharedPref") // The app is restarted right after a change.
 final class VpnStore {
@@ -44,18 +44,14 @@ final class VpnStore {
         preferences.edit().putBoolean(ENABLED, enabled).commit();
     }
 
-    boolean hasConfig() {
-        return preferences.contains(CONFIG);
-    }
-
-    void removeConfig() {
-        preferences.edit().remove(CONFIG).remove(ENABLED).commit();
-    }
-
-    void saveConfig(String config) throws GeneralSecurityException, IOException {
+    void save(VpnList list) throws GeneralSecurityException, IOException {
+        if (list.isEmpty()) {
+            preferences.edit().remove(CONFIG).remove(ENABLED).commit();
+            return;
+        }
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key());
-        byte[] encrypted = cipher.doFinal(config.getBytes(StandardCharsets.UTF_8));
+        byte[] encrypted = cipher.doFinal(list.serialize().getBytes(StandardCharsets.UTF_8));
         byte[] iv = cipher.getIV();
         byte[] stored = new byte[iv.length + encrypted.length];
         System.arraycopy(iv, 0, stored, 0, iv.length);
@@ -63,13 +59,13 @@ final class VpnStore {
         preferences.edit().putString(CONFIG, Base64.encodeToString(stored, Base64.NO_WRAP)).commit();
     }
 
-    String loadConfig() throws GeneralSecurityException, IOException {
+    VpnList load() throws GeneralSecurityException, IOException {
         byte[] stored = Base64.decode(preferences.getString(CONFIG, ""), Base64.NO_WRAP);
-        if (stored.length <= IV_LENGTH) throw new GeneralSecurityException("No configuration");
+        if (stored.length <= IV_LENGTH) return new VpnList();
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, stored, 0, IV_LENGTH));
-        return new String(
-                cipher.doFinal(stored, IV_LENGTH, stored.length - IV_LENGTH), StandardCharsets.UTF_8);
+        return VpnList.parse(new String(
+                cipher.doFinal(stored, IV_LENGTH, stored.length - IV_LENGTH), StandardCharsets.UTF_8));
     }
 
     private static SecretKey key() throws GeneralSecurityException, IOException {

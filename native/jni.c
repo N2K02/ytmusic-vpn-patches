@@ -33,3 +33,19 @@ JNI(jint, start)(JNIEnv *env, jclass type, jstring config, jstring user, jstring
 JNI(jstring, status)(JNIEnv *env, jclass type) {
     return take(env, goStatus());
 }
+
+JNI(jint, test)(JNIEnv *env, jclass type, jstring config) {
+    const char *c = (*env)->GetStringUTFChars(env, config, NULL);
+    if (c == NULL) return -1;
+    jint result = goTest((char *) c);
+    (*env)->ReleaseStringUTFChars(env, config, c);
+    return result;
+}
+
+JNI(jboolean, isActive)(JNIEnv *env, jclass type, jstring config) {
+    const char *c = (*env)->GetStringUTFChars(env, config, NULL);
+    if (c == NULL) return JNI_FALSE;
+    jboolean result = goIsActive((char *) c) ? JNI_TRUE : JNI_FALSE;
+    (*env)->ReleaseStringUTFChars(env, config, c);
+    return result;
+}

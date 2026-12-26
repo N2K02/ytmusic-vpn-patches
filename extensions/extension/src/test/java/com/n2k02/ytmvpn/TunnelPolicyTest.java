@@ -25,8 +25,9 @@ public class TunnelPolicyTest {
     }
 
     @Test
-    public void onlyAHandshakeIsShownAsConnected() {
+    public void onlyAWorkingVpnIsShownAsConnected() {
         assertEquals("Connected", TunnelPolicy.describe(true, true, true, "connected"));
+        assertEquals("Connected, idle", TunnelPolicy.describe(true, true, true, "idle"));
         for (String status : new String[]{"connecting", "error: x", "", null}) {
             assertTrue(TunnelPolicy.describe(true, true, true, status).contains("blocked"));
         }
@@ -35,7 +36,7 @@ public class TunnelPolicyTest {
 
     @Test
     public void explainsWhatIsMissing() {
-        assertTrue(TunnelPolicy.describe(false, false, false, null).contains("Import"));
+        assertTrue(TunnelPolicy.describe(false, false, false, null).contains("import"));
         assertTrue(TunnelPolicy.describe(true, true, false, null).contains("turn the VPN on"));
         assertTrue(TunnelPolicy.describe(false, true, true, "connected").contains("turn the VPN off"));
         // The configuration was removed while the tunnel was running.

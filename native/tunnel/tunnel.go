@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,32 +23,50 @@ import (
 
 const (
 	dialTimeout  = 20 * time.Second
-	maxRetryWait = 30 * time.Second
+	maxRetryWait = 10 * time.Second
+	probeTimeout = 8 * time.Second
+	probeCount   = 3
+	suspectPause = 10 * time.Second
+
+	// ProbeTarget is what a VPN has to reach to be useful in this app.
+	ProbeTarget = "www.youtube.com:443"
 )
 
-// Tunnel is a running WireGuard device and its loopback proxy.
+// session is one running WireGuard device.
+type session struct {
+	index  int
+	device *device.Device
+	net    *netstack.Net
+}
+
+// Tunnel keeps one of its configurations connected and proxies the app through it.
 //
-// Nothing here ever connects directly: until the tunnel is up, and whenever it is down,
+// Nothing here ever connects directly: until a VPN works, and whenever none does,
 // proxied connections fail instead of leaving through the normal network.
 type Tunnel struct {
-	config   *Config
+	configs  []*Config
+	probe    string
 	auth     string
 	listener net.Listener
 	ctx      context.Context
 	cancel   context.CancelFunc
-	ready    chan struct{} // Closed when the device is up.
+	suspect  chan struct{} // Signals that connections through the VPN are failing.
+	done     chan struct{} // Closed when the supervisor has cleaned up.
 
 	mu      sync.Mutex
-	device  *device.Device
-	net     *netstack.Net
+	session *session
+	changed chan struct{} // Closed and replaced whenever session changes.
 	lastErr string
 }
 
-// Start listens immediately and brings WireGuard up in the background, so the caller can
-// configure the app's network stack without blocking on DNS.
-func Start(config *Config, user, password string) (*Tunnel, error) {
+// Start listens immediately and connects in the background, so the caller can configure the
+// app's network stack without blocking. The configurations are tried in the given order.
+func Start(configs []*Config, probe, user, password string) (*Tunnel, error) {
 	if user == "" || password == "" {
 		return nil, errors.New("proxy credentials are required")
+	}
+	if len(configs) == 0 {
+		return nil, errors.New("no configuration")
 	}
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -55,14 +74,17 @@ func Start(config *Config, user, password string) (*Tunnel, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t := &Tunnel{
-		config:   config,
+		configs:  configs,
+		probe:    probe,
 		auth:     "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+password)),
 		listener: listener,
 		ctx:      ctx,
 		cancel:   cancel,
-		ready:    make(chan struct{}),
+		suspect:  make(chan struct{}, 1),
+		done:     make(chan struct{}),
+		changed:  make(chan struct{}),
 	}
-	go t.connect()
+	go t.supervise()
 	go t.serve()
 	return t, nil
 }
@@ -70,46 +92,100 @@ func Start(config *Config, user, password string) (*Tunnel, error) {
 // Port is the loopback port of the proxy.
 func (t *Tunnel) Port() int { return t.listener.Addr().(*net.TCPAddr).Port }
 
-// Close stops the proxy and the device.
+// Active is the index of the connected configuration, or -1.
+func (t *Tunnel) Active() int {
+	if s := t.current(); s != nil {
+		return s.index
+	}
+	return -1
+}
+
+// Close stops the proxy and the VPN.
 func (t *Tunnel) Close() {
 	t.cancel()
 	_ = t.listener.Close()
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.device != nil {
-		t.device.Close()
-		t.device = nil
-	}
+	<-t.done
 }
 
-// connect retries, as the app is often opened before the phone has a network.
-func (t *Tunnel) connect() {
-	for wait := time.Second; ; wait = min(wait*2, maxRetryWait) {
-		err := t.up()
+func (t *Tunnel) current() *session {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.session
+}
+
+func (t *Tunnel) publish(s *session, reason string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.session, t.lastErr = s, reason
+	close(t.changed)
+	t.changed = make(chan struct{})
+}
+
+// supervise connects the first configuration that really works, and moves on to the next one
+// when it stops working.
+func (t *Tunnel) supervise() {
+	defer close(t.done)
+	wait := time.Second
+	for failures, i := 0, 0; t.ctx.Err() == nil; i = (i + 1) % len(t.configs) {
+		s, err := open(t.ctx, t.configs[i])
 		if err == nil {
-			return
+			s.index = i
+			if _, err = measure(t.ctx, s.net, t.probe, 1); err == nil {
+				failures, wait = 0, time.Second
+				t.publish(s, "")
+				t.watch(s)
+				err = errors.New("the VPN server stopped responding")
+				t.publish(nil, err.Error())
+			}
+			s.device.Close()
 		}
 		t.mu.Lock()
 		t.lastErr = err.Error()
 		t.mu.Unlock()
+
+		// Only pause after all of them failed, which mostly means that the phone is offline.
+		if failures++; failures%len(t.configs) != 0 {
+			continue
+		}
 		select {
 		case <-t.ctx.Done():
-			return
 		case <-time.After(wait):
+			wait = min(wait*2, maxRetryWait)
 		}
 	}
 }
 
-func (t *Tunnel) up() error {
-	settings, err := t.config.uapi(func(endpoint string) (string, error) {
-		return resolveEndpoint(t.ctx, endpoint)
+// watch returns when the session no longer works. A failed connection alone is no proof, as a
+// website can be down too, so the VPN is checked before it is given up.
+func (t *Tunnel) watch(s *session) {
+	for {
+		select {
+		case <-t.ctx.Done():
+			return
+		case <-t.suspect:
+		}
+		if _, err := measure(t.ctx, s.net, t.probe, 1); err != nil {
+			return
+		}
+		select {
+		case <-t.ctx.Done():
+			return
+		case <-time.After(suspectPause):
+		}
+	}
+}
+
+// open starts a WireGuard device for one configuration.
+func open(ctx context.Context, config *Config) (*session, error) {
+	settings, err := config.uapi(func(endpoint string) (string, error) {
+		return resolveEndpoint(ctx, endpoint)
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	tun, stack, err := netstack.CreateNetTUN(t.config.addresses, t.config.dns, t.config.mtu)
+	tun, stack, err := netstack.CreateNetTUN(config.addresses, config.dns, config.mtu)
 	if err != nil {
-		return errors.New("could not create the network stack")
+		return nil, errors.New("could not create the network stack")
 	}
 	dev := device.NewDevice(tun, conn.NewDefaultBind(), device.NewLogger(device.LogLevelSilent, ""))
 	if err = dev.IpcSet(settings); err == nil {
@@ -117,18 +193,61 @@ func (t *Tunnel) up() error {
 	}
 	if err != nil {
 		dev.Close()
-		return errors.New("could not start WireGuard")
+		return nil, errors.New("could not start WireGuard")
 	}
+	return &session{device: dev, net: stack}, nil
+}
 
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.ctx.Err() != nil {
-		dev.Close()
-		return nil
+// measure returns the median time to connect to target through the VPN.
+func measure(ctx context.Context, stack *netstack.Net, target string, count int) (time.Duration, error) {
+	times := make([]time.Duration, 0, count)
+	// The first connection includes the handshake and DNS, so it only counts when it is the only one.
+	for i := 0; i < count+1; i++ {
+		dialCtx, cancel := context.WithTimeout(ctx, probeTimeout)
+		began := time.Now()
+		c, err := stack.DialContext(dialCtx, "tcp", target)
+		cancel()
+		if err != nil {
+			return 0, errors.New("the VPN server does not respond")
+		}
+		took := time.Since(began)
+		_ = c.Close()
+		if count == 1 {
+			return took, nil
+		}
+		if i > 0 {
+			times = append(times, took)
+		}
 	}
-	t.device, t.net, t.lastErr = dev, stack, ""
-	close(t.ready)
-	return nil
+	slices.Sort(times)
+	return times[len(times)/2], nil
+}
+
+// Test measures a configuration that is not in use.
+func Test(ctx context.Context, config *Config, probe string) (time.Duration, error) {
+	s, err := open(ctx, config)
+	if err != nil {
+		return 0, err
+	}
+	defer s.device.Close()
+	return measure(ctx, s.net, probe, probeCount)
+}
+
+// Test measures one of the tunnel's configurations. The one in use is measured through the
+// running session, because a second device with its key would take over the connection.
+func (t *Tunnel) Test(index int) (time.Duration, error) {
+	if s := t.current(); s != nil && s.index == index {
+		return measure(t.ctx, s.net, t.probe, probeCount)
+	}
+	return Test(t.ctx, t.configs[index], t.probe)
+}
+
+// Find returns the index of a configuration of the tunnel, or -1.
+func (t *Tunnel) Find(config *Config) int {
+	return slices.IndexFunc(t.configs, func(c *Config) bool {
+		// One key can be used with several servers.
+		return c.privateKey == config.privateKey && c.peers[0].endpoint == config.peers[0].endpoint
+	})
 }
 
 func resolveEndpoint(ctx context.Context, endpoint string) (string, error) {
@@ -152,29 +271,30 @@ func resolveEndpoint(ctx context.Context, endpoint string) (string, error) {
 	return net.JoinHostPort(best.Unmap().String(), port), nil
 }
 
-// Status is one of "connected", "connecting" or "error: reason".
+// Status is one of "connected", "idle", "connecting" or "error: reason".
 // Connected means that a handshake with the server really happened recently.
 func (t *Tunnel) Status() string {
 	t.mu.Lock()
-	dev, lastErr := t.device, t.lastErr
+	s, lastErr := t.session, t.lastErr
 	t.mu.Unlock()
 	if t.ctx.Err() != nil {
 		return "error: stopped"
 	}
-	if dev == nil {
+	if s == nil {
 		if lastErr != "" {
 			return "error: " + lastErr
 		}
 		return "connecting"
 	}
-	state, err := dev.IpcGet()
+	state, err := s.device.IpcGet()
 	if err != nil {
 		return "error: could not read the WireGuard state"
 	}
 	if handshakeIsRecent(state, time.Now()) {
 		return "connected"
 	}
-	return "connecting"
+	// It worked before, and WireGuard is silent while the app does not use the network.
+	return "idle"
 }
 
 // handshakeIsRecent uses the 180 seconds after which WireGuard rejects a session.
@@ -281,16 +401,31 @@ func (t *Tunnel) handle(client net.Conn) {
 	<-done
 }
 
-// dial resolves names with the tunnel's DNS and connects through the tunnel.
+// dial resolves names with the VPN's DNS and connects through the VPN.
 func (t *Tunnel) dial(target string) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(t.ctx, dialTimeout)
 	defer cancel()
-	select {
-	case <-t.ready:
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	for {
+		t.mu.Lock()
+		s, changed := t.session, t.changed
+		t.mu.Unlock()
+		if s == nil {
+			select {
+			case <-changed:
+				continue
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		c, err := s.net.DialContext(ctx, "tcp", target)
+		if err != nil {
+			select {
+			case t.suspect <- struct{}{}:
+			default:
+			}
+		}
+		return c, err
 	}
-	return t.net.DialContext(ctx, "tcp", target)
 }
 
 func closeWrite(c net.Conn) {

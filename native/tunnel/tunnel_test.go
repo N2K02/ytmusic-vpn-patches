@@ -22,6 +22,8 @@ import (
 	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
+const testProbe = "10.9.0.1:443"
+
 func key(t *testing.T) *ecdh.PrivateKey {
 	t.Helper()
 	k, err := ecdh.X25519().GenerateKey(rand.Reader)
@@ -105,7 +107,12 @@ func TestHandshakeIsRecent(t *testing.T) {
 }
 
 // fakeServer is a real WireGuard peer with a web server that exists only inside the tunnel.
-func fakeServer(t *testing.T) (conf string) {
+func fakeServer(t *testing.T) string {
+	conf, _ := stoppableServer(t)
+	return conf
+}
+
+func stoppableServer(t *testing.T) (conf string, stop func()) {
 	t.Helper()
 	serverKey, clientKey := key(t), key(t)
 	addr := netip.MustParseAddr("10.9.0.1")
@@ -153,7 +160,7 @@ func fakeServer(t *testing.T) (conf string) {
 		}
 	}()
 	return fmt.Sprintf("[Interface]\nPrivateKey=%s\nAddress=10.9.0.2/32\n[Peer]\nPublicKey=%s\nEndpoint=127.0.0.1:%d\nAllowedIPs=0.0.0.0/0\n",
-		b64(clientKey.Bytes()), b64(serverKey.PublicKey().Bytes()), port)
+		b64(clientKey.Bytes()), b64(serverKey.PublicKey().Bytes()), port), dev.Close
 }
 
 func start(t *testing.T, conf string) *Tunnel {
@@ -162,7 +169,7 @@ func start(t *testing.T, conf string) *Tunnel {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tunnel, err := Start(c, "user", "secret")
+	tunnel, err := Start([]*Config{c}, testProbe, "user", "secret")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,5 +275,87 @@ func TestCloseStopsTheProxy(t *testing.T) {
 	}
 	if tunnel.Status() != "error: stopped" {
 		t.Fatal(tunnel.Status())
+	}
+}
+
+func parse(t *testing.T, conf string) *Config {
+	t.Helper()
+	c, err := Parse(conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func deadConfig(t *testing.T) *Config {
+	return parse(t, strings.Replace(sample(t), "192.0.2.1:51820", "127.0.0.1:9", 1))
+}
+
+func startAll(t *testing.T, configs ...*Config) *Tunnel {
+	t.Helper()
+	tunnel, err := Start(configs, testProbe, "user", "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tunnel.Close)
+	return tunnel
+}
+
+func TestSkipsAVPNThatDoesNotWork(t *testing.T) {
+	tunnel := startAll(t, deadConfig(t), parse(t, fakeServer(t)))
+	if _, _, code := connect(t, tunnel, testProbe, "secret"); code != 200 {
+		t.Fatalf("code %d", code)
+	}
+	if tunnel.Active() != 1 {
+		t.Fatalf("active %d", tunnel.Active())
+	}
+}
+
+func TestSwitchesWhenTheVPNDies(t *testing.T) {
+	first, stop := stoppableServer(t)
+	tunnel := startAll(t, parse(t, first), parse(t, fakeServer(t)))
+	if _, _, code := connect(t, tunnel, testProbe, "secret"); code != 200 || tunnel.Active() != 0 {
+		t.Fatalf("code %d active %d", code, tunnel.Active())
+	}
+	stop()
+	deadline := time.Now().Add(60 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, _, code := connect(t, tunnel, testProbe, "secret"); code == 200 && tunnel.Active() == 1 {
+			return
+		}
+	}
+	t.Fatalf("did not switch, status %q", tunnel.Status())
+}
+
+func TestMeasures(t *testing.T) {
+	good := parse(t, fakeServer(t))
+	if took, err := Test(t.Context(), good, testProbe); err != nil || took <= 0 {
+		t.Fatalf("took %v err %v", took, err)
+	}
+	if _, err := Test(t.Context(), deadConfig(t), testProbe); err == nil {
+		t.Fatal("a dead VPN was measured")
+	}
+}
+
+func TestMeasuringTheActiveVPNKeepsItConnected(t *testing.T) {
+	config := parse(t, fakeServer(t))
+	tunnel := startAll(t, config)
+	c, r, _ := connect(t, tunnel, testProbe, "secret")
+	if tunnel.Find(config) != 0 || tunnel.Find(deadConfig(t)) != -1 {
+		t.Fatal("find")
+	}
+	if _, err := tunnel.Test(0); err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprint(c, "x")
+	c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if b, err := r.ReadByte(); err != nil || b != 'x' {
+		t.Fatalf("connection was lost: %v", err)
+	}
+}
+
+func TestStartNeedsAConfiguration(t *testing.T) {
+	if _, err := Start(nil, testProbe, "user", "secret"); err == nil {
+		t.Fatal("started without a configuration")
 	}
 }

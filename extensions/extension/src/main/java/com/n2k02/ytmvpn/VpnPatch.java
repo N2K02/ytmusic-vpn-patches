@@ -95,7 +95,7 @@ public final class VpnPatch {
         int port = 0;
         if (enabled && mainProcess) {
             try {
-                port = NativeTunnel.start(store.loadConfig(), USER, PASSWORD);
+                port = NativeTunnel.start(store.load().configs(), USER, PASSWORD);
             } catch (Exception | LinkageError ex) {
                 Log.e(TAG, "Could not start the tunnel", ex);
             }

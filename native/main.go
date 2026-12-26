@@ -4,10 +4,16 @@ package main
 import "C"
 
 import (
+	"context"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/N2K02/ytmusic-vpn-patches/native/tunnel"
 )
+
+// separator is the ASCII record separator, which no configuration contains.
+const separator = "\x1e"
 
 var (
 	mu      sync.Mutex
@@ -24,34 +30,86 @@ func goValidate(config *C.char) *C.char {
 	return C.CString("")
 }
 
-// goStart returns the loopback port, or 0 on failure. Calling it again returns the same port.
+// goStart takes configurations separated by separator, best first. It returns the loopback port,
+// or 0 on failure. Calling it again returns the same port.
 //
 //export goStart
-func goStart(config, user, password *C.char) C.int {
+func goStart(configs, user, password *C.char) C.int {
 	mu.Lock()
 	defer mu.Unlock()
 	if current != nil {
 		return C.int(current.Port())
 	}
-	parsed, err := tunnel.Parse(C.GoString(config))
+	var parsed []*tunnel.Config
+	for _, text := range strings.Split(C.GoString(configs), separator) {
+		if config, err := tunnel.Parse(text); err == nil {
+			parsed = append(parsed, config)
+		}
+	}
+	started, err := tunnel.Start(parsed, tunnel.ProbeTarget, C.GoString(user), C.GoString(password))
 	if err != nil {
 		return 0
 	}
-	if current, err = tunnel.Start(parsed, C.GoString(user), C.GoString(password)); err != nil {
-		current = nil
+	current = started
+	return C.int(current.Port())
+}
+
+// goTest returns the response time in milliseconds, or -1 if the VPN does not work.
+//
+//export goTest
+func goTest(text *C.char) C.int {
+	config, err := tunnel.Parse(C.GoString(text))
+	if err != nil {
+		return -1
+	}
+	running := get()
+	var took time.Duration
+	if index := find(running, config); index >= 0 {
+		took, err = running.Test(index)
+	} else {
+		took, err = tunnel.Test(context.Background(), config, tunnel.ProbeTarget)
+	}
+	if err != nil {
+		return -1
+	}
+	return C.int(max(1, took.Milliseconds()))
+}
+
+// goIsActive tells if this configuration is the one in use.
+//
+//export goIsActive
+func goIsActive(text *C.char) C.int {
+	config, err := tunnel.Parse(C.GoString(text))
+	if err != nil {
 		return 0
 	}
-	return C.int(current.Port())
+	running := get()
+	if index := find(running, config); index >= 0 && running.Active() == index {
+		return 1
+	}
+	return 0
 }
 
 //export goStatus
 func goStatus() *C.char {
-	mu.Lock()
-	defer mu.Unlock()
-	if current == nil {
+	running := get()
+	if running == nil {
 		return C.CString("error: not running")
 	}
-	return C.CString(current.Status())
+	return C.CString(running.Status())
+}
+
+func get() *tunnel.Tunnel {
+	mu.Lock()
+	defer mu.Unlock()
+	return current
+}
+
+func find(running *tunnel.Tunnel, config *tunnel.Config) int {
+	if running == nil {
+		return -1
+	}
+	return running.Find(config)
 }
 
 func main() {}

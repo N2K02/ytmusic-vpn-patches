@@ -12,9 +12,17 @@ final class NativeTunnel {
     /** @return An empty string if the configuration is usable, or else the reason it is not. */
     static native String validate(String config);
 
-    /** @return The loopback port of the proxy, or 0 on failure. */
-    static native int start(String config, String user, String password);
+    /**
+     * @param configs Configurations as {@link VpnList#configs()} returns them, best first.
+     * @return The loopback port of the proxy, or 0 on failure.
+     */
+    static native int start(String configs, String user, String password);
 
-    /** @return "connected", "connecting" or "error: reason". */
+    /** @return "connected", "idle", "connecting" or "error: reason". */
     static native String status();
+
+    /** Blocks for up to about 30 seconds. @return Milliseconds, or -1 if the VPN does not work. */
+    static native int test(String config);
+
+    static native boolean isActive(String config);
 }

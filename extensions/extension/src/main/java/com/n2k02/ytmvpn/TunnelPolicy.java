@@ -24,9 +24,10 @@ final class TunnelPolicy {
     /** @param applied Whether the app was started with the VPN on. */
     static String describe(boolean enabled, boolean hasConfig, boolean applied, String nativeStatus) {
         if (enabled != applied) return "Restart the app to turn the VPN " + (enabled ? "on." : "off.");
-        if (!hasConfig) return "No configuration. Import a WireGuard .conf file.";
+        if (!hasConfig) return "No VPN yet. Get a free one, then import its .conf file.";
         if (!enabled) return "Off";
         if ("connected".equals(nativeStatus)) return "Connected";
+        if ("idle".equals(nativeStatus)) return "Connected, idle";
         if ("connecting".equals(nativeStatus)) return "Connecting. Traffic is blocked until the VPN is up.";
         String reason = nativeStatus != null && nativeStatus.startsWith("error: ")
                 ? nativeStatus.substring("error: ".length()) : "could not start";
