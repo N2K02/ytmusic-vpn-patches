@@ -32,4 +32,7 @@ final class NativeTunnel {
      * @return Records of a name, a request body and a configuration, or "error: reason".
      */
     static native String proton(String account, String logicals);
+
+    /** @return What {@link VpnDetails#parse} reads, or an empty string without a connection. */
+    static native String details();
 }

@@ -35,6 +35,7 @@ const (
 // session is one running WireGuard device.
 type session struct {
 	index  int
+	since  time.Time
 	device *device.Device
 	net    *netstack.Net
 }
@@ -129,7 +130,7 @@ func (t *Tunnel) supervise() {
 	for failures, i := 0, 0; t.ctx.Err() == nil; i = (i + 1) % len(t.configs) {
 		s, err := open(t.ctx, t.configs[i])
 		if err == nil {
-			s.index = i
+			s.index, s.since = i, time.Now()
 			if _, err = measure(t.ctx, s.net, t.probe, 1); err == nil {
 				failures, wait = 0, time.Second
 				t.publish(s, "")
@@ -295,6 +296,45 @@ func (t *Tunnel) Status() string {
 	}
 	// It worked before, and WireGuard is silent while the app does not use the network.
 	return "idle"
+}
+
+// Details describes the current connection as lines of key=value, or is empty without one:
+// server (address), since and handshake (seconds ago), received and sent (bytes).
+func (t *Tunnel) Details() string {
+	s := t.current()
+	if s == nil {
+		return ""
+	}
+	state, err := s.device.IpcGet()
+	if err != nil {
+		return ""
+	}
+	return details(state, s.since, time.Now())
+}
+
+func details(state string, since, now time.Time) string {
+	var received, sent, handshake int64
+	server := ""
+	for _, line := range strings.Split(state, "\n") {
+		key, value, _ := strings.Cut(line, "=")
+		number, _ := strconv.ParseInt(value, 10, 64)
+		switch key {
+		case "endpoint":
+			server = value
+		case "rx_bytes":
+			received += number
+		case "tx_bytes":
+			sent += number
+		case "last_handshake_time_sec":
+			handshake = max(handshake, number)
+		}
+	}
+	text := fmt.Sprintf("server=%s\nsince=%d\nreceived=%d\nsent=%d\n",
+		server, int64(now.Sub(since).Seconds()), received, sent)
+	if handshake > 0 {
+		text += fmt.Sprintf("handshake=%d\n", max(0, now.Unix()-handshake))
+	}
+	return text
 }
 
 // handshakeIsRecent uses the 180 seconds after which WireGuard rejects a session.

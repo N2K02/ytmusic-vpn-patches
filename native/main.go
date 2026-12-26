@@ -110,6 +110,17 @@ func goProton(account, logicals *C.char) *C.char {
 	return C.CString(text.String())
 }
 
+// goDetails returns lines of key=value about the connection, or an empty string.
+//
+//export goDetails
+func goDetails() *C.char {
+	running := get()
+	if running == nil {
+		return C.CString("")
+	}
+	return C.CString(running.Details())
+}
+
 //export goStatus
 func goStatus() *C.char {
 	running := get()

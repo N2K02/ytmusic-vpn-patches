@@ -59,3 +59,7 @@ JNI(jstring, proton)(JNIEnv *env, jclass type, jstring account, jstring logicals
     if (l != NULL) (*env)->ReleaseStringUTFChars(env, logicals, l);
     return result == NULL ? NULL : take(env, result);
 }
+
+JNI(jstring, details)(JNIEnv *env, jclass type) {
+    return take(env, goDetails());
+}

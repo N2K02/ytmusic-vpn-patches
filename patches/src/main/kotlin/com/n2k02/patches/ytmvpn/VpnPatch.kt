@@ -16,7 +16,6 @@ private const val LOGIN_ACTIVITY = "com.n2k02.ytmvpn.ProtonLoginActivity"
 internal const val SETTINGS_ACTION = "com.n2k02.ytmvpn.SETTINGS"
 internal const val PREFERENCE_KEY = "n2k02_vpn"
 internal const val PREFERENCE_TITLE = "VPN"
-internal const val PREFERENCE_SUMMARY = "WireGuard, for this app only"
 private const val LIBRARY = "libn2k02vpn.so"
 private val SUPPORTED_ABIS = setOf("arm64-v8a", "armeabi-v7a", "x86_64")
 
@@ -79,6 +78,8 @@ val vpnPatch = patch(
             }
         }
 
+        copyBundled("ytmvpn-res/drawable/$ICON.xml", "res/drawable/$ICON.xml")
+
         // Morphe reads this when it finalizes, which is after every patch has executed.
         val declarations = resourceFile(ADD_ON_PREFERENCES_FILE, copy = false)
         declarations.writeText(declareMorpheEntry(declarations.takeIf { it.isFile }?.readText()))
@@ -98,11 +99,14 @@ private fun addNativeLibrary() {
     if (abis.isEmpty()) throw PatchException("The app has no native libraries for a supported ABI")
 
     abis.forEach { abi ->
-        val source = "ytmvpn/lib/$abi/$LIBRARY"
-        val target = resourceFile("lib/$abi/$LIBRARY", copy = false)
-        target.parentFile.mkdirs()
-        val stream = BuildExperimentalFingerprint::class.java.classLoader!!.getResourceAsStream(source)
-            ?: throw PatchException("Missing $source, run native/build-android.sh before building")
-        stream.use { input -> target.outputStream().use(input::copyTo) }
+        copyBundled("ytmvpn/lib/$abi/$LIBRARY", "lib/$abi/$LIBRARY")
     }
+}
+
+private fun copyBundled(source: String, target: String) {
+    val stream = BuildExperimentalFingerprint::class.java.classLoader!!.getResourceAsStream(source)
+        ?: throw PatchException("Missing $source. The native library is built by native/build-android.sh")
+    val file = resourceFile(target, copy = false)
+    file.parentFile.mkdirs()
+    stream.use { input -> file.outputStream().use(input::copyTo) }
 }

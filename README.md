@@ -8,7 +8,7 @@ Only YouTube Music uses it. There is no Android VPN connection, and other apps a
 1. In Morphe Manager, add `https://github.com/N2K02/ytmusic-vpn-patches` as a source, next to the Morphe patches.
    Turn on pre-releases for it to test versions from the `dev` branch.
 2. Patch YouTube Music with both sources. Include **Built-in VPN**, and include Morphe's **Network proxy**.
-3. In YouTube Music, open the Morphe settings and tap **VPN** at the end of the page.
+3. In YouTube Music, open the Morphe settings and tap **VPN** under Miscellaneous.
 4. Tap **Sign in to Proton VPN (free)** and sign in. The VPN is set up with Proton's default settings
    for the best servers of your plan, turned on, and the app restarts.
 

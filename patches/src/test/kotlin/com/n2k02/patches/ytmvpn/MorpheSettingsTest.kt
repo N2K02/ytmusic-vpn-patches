@@ -20,11 +20,23 @@ class MorpheSettingsTest {
         }
     }
 
-    private val entry = Triple(PREFERENCE_KEY, null, SETTINGS_ACTION)
+    private val entry = Triple(PREFERENCE_KEY, MORPHE_ADVANCED_KEY, SETTINGS_ACTION)
 
     @Test
-    fun `adds the entry to the main page`() {
+    fun `adds the entry to the Miscellaneous group`() {
         assertEquals(listOf(entry), screens(declareMorpheEntry(null)))
+    }
+
+    @Test
+    fun `shows an icon like the other entries`() {
+        val preference = readXml(declareMorpheEntry(null).byteInputStream()).use { xml ->
+            xml.root.children.single().children.single()
+                .let { it.attribute("android:icon") to it.attribute("android:layout") }
+        }
+        assertEquals("@drawable/$ICON" to MORPHE_ICON_LAYOUT, preference)
+
+        val icon = javaClass.classLoader.getResourceAsStream("ytmvpn-res/drawable/$ICON.xml")!!
+        assertEquals("vector", icon.use(::readXml).use { it.root.tag })
     }
 
     @Test

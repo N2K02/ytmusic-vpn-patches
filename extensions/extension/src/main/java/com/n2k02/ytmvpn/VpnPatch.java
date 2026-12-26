@@ -125,6 +125,14 @@ public final class VpnPatch {
         }
     }
 
+    static String nativeDetails() {
+        try {
+            return NativeTunnel.details();
+        } catch (LinkageError ex) {
+            return "";
+        }
+    }
+
     @SuppressLint({"PrivateApi", "DiscouragedPrivateApi"})
     private static Context application() {
         try {

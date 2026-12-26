@@ -359,3 +359,26 @@ func TestStartNeedsAConfiguration(t *testing.T) {
 		t.Fatal("started without a configuration")
 	}
 }
+
+func TestDetails(t *testing.T) {
+	now := time.Unix(10000, 0)
+	state := "private_key=secret\nendpoint=192.0.2.1:51820\nlast_handshake_time_sec=9970\nrx_bytes=50\ntx_bytes=7\n"
+	want := "server=192.0.2.1:51820\nsince=60\nreceived=50\nsent=7\nhandshake=30\n"
+	if got := details(state, now.Add(-time.Minute), now); got != want {
+		t.Fatalf("got %q", got)
+	}
+	if got := details("last_handshake_time_sec=0", now, now); strings.Contains(got, "handshake") {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestDetailsOfARealConnection(t *testing.T) {
+	tunnel := start(t, fakeServer(t))
+	if _, _, code := connect(t, tunnel, testProbe, "secret"); code != 200 {
+		t.Fatal(code)
+	}
+	got := tunnel.Details()
+	if !strings.Contains(got, "server=127.0.0.1:") || strings.Contains(got, "received=0\n") || strings.Contains(got, "private") {
+		t.Fatalf("got %q", got)
+	}
+}
