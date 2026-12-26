@@ -31,7 +31,7 @@ Morphe patches, such as stream spoofing, use the VPN too. If the setting is on, 
     ./gradlew :extensions:extension:testDebugUnitTest buildAndroid
 
 <!-- PATCHES_START -->
-> **[v1.0.0-dev.1](https://github.com/N2K02/ytmusic-vpn-patches/releases/tag/v1.0.0-dev.1)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`dev`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**1 patch** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
+> **[v1.0.0-dev.2](https://github.com/N2K02/ytmusic-vpn-patches/releases/tag/v1.0.0-dev.2)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`dev`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**1 patch** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
 
 | # | App | Patches | Version | Package |
 |---|---|---|---|---|
