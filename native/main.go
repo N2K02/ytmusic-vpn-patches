@@ -9,11 +9,15 @@ import (
 	"sync"
 	"time"
 
+	"github.com/N2K02/ytmusic-vpn-patches/native/proton"
 	"github.com/N2K02/ytmusic-vpn-patches/native/tunnel"
 )
 
 // separator is the ASCII record separator, which no configuration contains.
 const separator = "\x1e"
+
+// field is the ASCII unit separator, for the parts of a record.
+const field = "\x1f"
 
 var (
 	mu      sync.Mutex
@@ -88,6 +92,22 @@ func goIsActive(text *C.char) C.int {
 		return 1
 	}
 	return 0
+}
+
+// goProton returns records of a name, the body of the request that registers the key, and the
+// configuration. It returns "error: reason" on failure.
+//
+//export goProton
+func goProton(account, logicals *C.char) *C.char {
+	plans, err := proton.Prepare(C.GoString(account), C.GoString(logicals))
+	if err != nil {
+		return C.CString("error: " + err.Error())
+	}
+	var text strings.Builder
+	for _, plan := range plans {
+		text.WriteString(plan.Name + field + plan.Body + field + plan.Config + separator)
+	}
+	return C.CString(text.String())
 }
 
 //export goStatus

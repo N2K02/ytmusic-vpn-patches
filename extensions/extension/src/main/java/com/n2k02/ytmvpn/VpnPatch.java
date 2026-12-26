@@ -9,7 +9,9 @@
 package com.n2k02.ytmvpn;
 
 import android.annotation.SuppressLint;
+import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.util.Base64;
 import android.util.Log;
 import android.util.Pair;
@@ -107,6 +109,12 @@ public final class VpnPatch {
     /** Whether this process was started with the VPN on. */
     static boolean isApplied() {
         return choosePort() != TunnelPolicy.DIRECT;
+    }
+
+    static void restart(Activity activity) {
+        Intent launch = activity.getPackageManager().getLaunchIntentForPackage(activity.getPackageName());
+        if (launch != null) activity.startActivity(Intent.makeRestartActivityTask(launch.getComponent()));
+        Runtime.getRuntime().exit(0);
     }
 
     static String nativeStatus() {

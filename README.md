@@ -8,9 +8,16 @@ Only YouTube Music uses it. There is no Android VPN connection, and other apps a
 1. In Morphe Manager, add `https://github.com/N2K02/ytmusic-vpn-patches` as a source, next to the Morphe patches.
    Turn on pre-releases for it to test versions from the `dev` branch.
 2. Patch YouTube Music with both sources. Include **Built-in VPN**, and include Morphe's **Network proxy**.
-3. In YouTube Music, open Settings > VPN, or the VPN entry at the end of the Morphe settings, and import one or more WireGuard `.conf` files.
-   **Get a free VPN** opens Proton VPN, where the free plan can create them.
-4. The VPNs are tested, and the fastest is offered. **Find the best VPN** tests them again.
+3. In YouTube Music, open Settings > VPN, or the VPN entry at the end of the Morphe settings.
+4. Tap **Sign in to Proton VPN (free)** and sign in. The VPN is set up with Proton's default settings
+   for the best servers of your plan, turned on, and the app restarts.
+
+Other providers work too: import their WireGuard `.conf` files, and use **Find the fastest VPN** to compare them.
+
+The sign-in is Proton's own web page. The patch does not read what is typed there. It uses the
+session once, to register up to 3 keys named "YouTube Music" (listed and revocable at
+account.protonvpn.com > Downloads), and then removes the session from the app. This is not an official
+Proton feature, and it can stop working when Proton changes its website.
 
 Leave the *setting* of Network proxy off. The patch is only needed so that requests made by other
 Morphe patches, such as stream spoofing, use the VPN too. If the setting is on, the two compete.

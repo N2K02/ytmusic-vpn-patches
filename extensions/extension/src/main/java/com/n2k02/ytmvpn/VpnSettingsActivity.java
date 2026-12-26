@@ -2,7 +2,6 @@ package com.n2k02.ytmvpn;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.database.Cursor;
@@ -36,9 +35,6 @@ public final class VpnSettingsActivity extends Activity {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refresh = this::refresh;
-    /** Proton VPN offers WireGuard files for its free plan, which needs an account. */
-    private static final String FREE_VPN_URL = "https://account.protonvpn.com/downloads";
-
     private VpnStore store;
     private VpnList list = new VpnList();
     private LinearLayout rows;
@@ -54,12 +50,6 @@ public final class VpnSettingsActivity extends Activity {
         super.onCreate(state);
         setTitle("VPN");
         store = new VpnStore(this);
-        try {
-            list = store.load();
-        } catch (Exception ex) {
-            Log.e(VpnPatch.TAG, "Load failure", ex);
-            message("Could not read the saved VPNs. Import them again.");
-        }
         int space = Math.round(16 * getResources().getDisplayMetrics().density);
 
         LinearLayout page = new LinearLayout(this);
@@ -83,9 +73,11 @@ public final class VpnSettingsActivity extends Activity {
 
         restart = button("Restart app", view -> restartApp());
         page.addView(restart, matchWidth());
-        find = button("Find the best VPN", view -> findBest());
+        page.addView(button("Sign in to Proton VPN (free)", view -> {
+            if (!testing) startActivity(new Intent(this, ProtonLoginActivity.class));
+        }), matchWidth());
+        find = button("Find the fastest VPN", view -> findBest());
         page.addView(find, matchWidth());
-        page.addView(button("Get a free VPN (Proton)", view -> openFreeVpn()), matchWidth());
         page.addView(button("Import WireGuard .conf files", view -> pickConfigs()), matchWidth());
         rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
@@ -102,8 +94,18 @@ public final class VpnSettingsActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        if (!testing) load();
         showRows();
         refresh();
+    }
+
+    private void load() {
+        try {
+            list = store.load();
+        } catch (Exception ex) {
+            Log.e(VpnPatch.TAG, "Load failure", ex);
+            message("Could not read the saved VPNs. Set them up again.");
+        }
     }
 
     @Override
@@ -120,7 +122,8 @@ public final class VpnSettingsActivity extends Activity {
         boolean applied = VpnPatch.isApplied();
         enabled.setEnabled(hasConfig);
         enabled.setChecked(on);
-        find.setEnabled(hasConfig && !testing);
+        find.setVisibility(hasConfig ? View.VISIBLE : View.GONE);
+        find.setEnabled(!testing);
         restart.setVisibility(on != applied ? View.VISIBLE : View.GONE);
         if (!testing) {
             status.setText(TunnelPolicy.describe(on, hasConfig, applied, applied ? VpnPatch.nativeStatus() : null));
@@ -217,14 +220,6 @@ public final class VpnSettingsActivity extends Activity {
                 .show();
     }
 
-    private void openFreeVpn() {
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(FREE_VPN_URL)));
-        } catch (ActivityNotFoundException ex) {
-            message("No browser found. Open " + FREE_VPN_URL);
-        }
-    }
-
     private void pickConfigs() {
         if (testing) return;
         // .conf has no MIME type of its own.
@@ -312,9 +307,7 @@ public final class VpnSettingsActivity extends Activity {
     }
 
     private void restartApp() {
-        Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
-        if (launch != null) startActivity(Intent.makeRestartActivityTask(launch.getComponent()));
-        Runtime.getRuntime().exit(0);
+        VpnPatch.restart(this);
     }
 
     private Button button(String text, View.OnClickListener action) {

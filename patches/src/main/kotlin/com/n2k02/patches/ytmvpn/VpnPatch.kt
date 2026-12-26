@@ -12,6 +12,7 @@ import app.morphe.patcher.patch.resourceXml
 
 private const val EXTENSION_CLASS = "Lcom/n2k02/ytmvpn/VpnPatch;"
 private const val SETTINGS_ACTIVITY = "com.n2k02.ytmvpn.VpnSettingsActivity"
+private const val LOGIN_ACTIVITY = "com.n2k02.ytmvpn.ProtonLoginActivity"
 internal const val SETTINGS_ACTION = "com.n2k02.ytmvpn.SETTINGS"
 internal const val PREFERENCE_KEY = "n2k02_vpn"
 internal const val PREFERENCE_TITLE = "VPN"
@@ -54,7 +55,15 @@ val vpnPatch = patch(
         addNativeLibrary()
 
         resourceXml("AndroidManifest.xml").use { manifest ->
-            manifest.elements("application").first().appendChild("activity") {
+            val application = manifest.elements("application").first()
+            application.appendChild("activity") {
+                setAttribute("android:name", LOGIN_ACTIVITY)
+                setAttribute("android:exported", "false")
+                setAttribute("android:theme", "@android:style/Theme.DeviceDefault.DayNight")
+                // Turning the phone must not reload the page while signing in.
+                setAttribute("android:configChanges", "orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode")
+            }
+            application.appendChild("activity") {
                 setAttribute("android:name", SETTINGS_ACTIVITY)
                 // Opened by action, as other patches can rename the package. An action only finds
                 // exported activities on Android 14+. The page takes no input from the caller.

@@ -49,3 +49,13 @@ JNI(jboolean, isActive)(JNIEnv *env, jclass type, jstring config) {
     (*env)->ReleaseStringUTFChars(env, config, c);
     return result;
 }
+
+JNI(jstring, proton)(JNIEnv *env, jclass type, jstring account, jstring logicals) {
+    const char *a = (*env)->GetStringUTFChars(env, account, NULL);
+    const char *l = (*env)->GetStringUTFChars(env, logicals, NULL);
+    char *result = NULL;
+    if (a != NULL && l != NULL) result = goProton((char *) a, (char *) l);
+    if (a != NULL) (*env)->ReleaseStringUTFChars(env, account, a);
+    if (l != NULL) (*env)->ReleaseStringUTFChars(env, logicals, l);
+    return result == NULL ? NULL : take(env, result);
+}

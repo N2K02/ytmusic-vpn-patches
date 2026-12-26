@@ -89,6 +89,16 @@ public class VpnListTest {
     }
 
     @Test
+    public void newVpnsReplaceTheSameServerAndGoFirst() {
+        VpnList list = list("mine", "Proton A");
+        list.addFirst(java.util.Arrays.asList(
+                new VpnList.Vpn("Proton B", "new b", VpnList.NOT_TESTED),
+                new VpnList.Vpn("Proton A", "new a", VpnList.NOT_TESTED)));
+        assertEquals("Proton B Proton A mine", names(list));
+        assertEquals("new b\u001enew a\u001econfig mine", list.configs());
+    }
+
+    @Test
     public void describes() {
         VpnList list = list("a");
         assertTrue(VpnList.describe(list.all().get(0), false).endsWith("not tested"));

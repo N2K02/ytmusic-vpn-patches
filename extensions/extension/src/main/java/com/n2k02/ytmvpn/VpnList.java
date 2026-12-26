@@ -85,6 +85,12 @@ final class VpnList {
         vpns.add(added);
     }
 
+    /** Puts new VPNs on top, in this order. They replace the ones with the same name. */
+    void addFirst(List<Vpn> added) {
+        for (Vpn vpn : added) vpns.removeIf(old -> old.name.equals(vpn.name));
+        vpns.addAll(0, added);
+    }
+
     void remove(String config) {
         vpns.removeIf(vpn -> vpn.config.equals(config));
     }

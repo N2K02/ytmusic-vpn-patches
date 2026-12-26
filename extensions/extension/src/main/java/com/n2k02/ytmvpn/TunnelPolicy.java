@@ -24,7 +24,7 @@ final class TunnelPolicy {
     /** @param applied Whether the app was started with the VPN on. */
     static String describe(boolean enabled, boolean hasConfig, boolean applied, String nativeStatus) {
         if (enabled != applied) return "Restart the app to turn the VPN " + (enabled ? "on." : "off.");
-        if (!hasConfig) return "No VPN yet. Get a free one, then import its .conf file.";
+        if (!hasConfig) return "Not set up. Sign in to Proton, or import a WireGuard file.";
         if (!enabled) return "Off";
         if ("connected".equals(nativeStatus)) return "Connected";
         if ("idle".equals(nativeStatus)) return "Connected, idle";

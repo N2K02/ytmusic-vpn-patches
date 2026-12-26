@@ -36,7 +36,7 @@ public class TunnelPolicyTest {
 
     @Test
     public void explainsWhatIsMissing() {
-        assertTrue(TunnelPolicy.describe(false, false, false, null).contains("import"));
+        assertTrue(TunnelPolicy.describe(false, false, false, null).contains("Not set up"));
         assertTrue(TunnelPolicy.describe(true, true, false, null).contains("turn the VPN on"));
         assertTrue(TunnelPolicy.describe(false, true, true, "connected").contains("turn the VPN off"));
         // The configuration was removed while the tunnel was running.

@@ -25,4 +25,11 @@ final class NativeTunnel {
     static native int test(String config);
 
     static native boolean isActive(String config);
+
+    /**
+     * @param account  The answer of Proton's vpn/v2.
+     * @param logicals The answer of Proton's vpn/v1/logicals.
+     * @return Records of a name, a request body and a configuration, or "error: reason".
+     */
+    static native String proton(String account, String logicals);
 }
