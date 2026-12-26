@@ -27,6 +27,9 @@ Morphe patches, such as stream spoofing, use the VPN too. If the setting is on, 
 - When the VPN is on but down, traffic is blocked instead of connecting directly.
 - If the VPN in use stops working, the next one in the list takes over by itself.
 - "Connected" is only shown after a real handshake with the server.
+- Servers can be switched without restarting the app.
+- **Check that I'm hidden** asks Cloudflare which address it sees, once through the VPN and once directly,
+  and compares the two. It only runs when tapped.
 - Configurations are encrypted with the Android Keystore and are not part of settings exports.
 - Not covered: Google sign-in and push messages (MicroG is a separate app), Cast, web pages opened by
   the app, and code that does not use the app's Cronet network stack.

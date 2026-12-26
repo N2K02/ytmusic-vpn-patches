@@ -11,92 +11,56 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.util.Log;
-import android.view.View;
-import android.view.ViewGroup;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.Switch;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
 /** Opened from the VPN entry in the Morphe settings. */
-public final class VpnSettingsActivity extends Activity {
+public final class VpnSettingsActivity extends Activity implements VpnPage.Actions {
     private static final int PICK_CONFIG = 1;
     private static final int MAX_CONFIG_BYTES = 64 * 1024;
+    private static final int CHECK_TIMEOUT_MILLISECONDS = 15_000;
     private static final long REFRESH_MILLISECONDS = 1000;
+    /** Answers with the address that a website sees. The engine uses the same one through the VPN. */
+    private static final String ADDRESS_URL = "https://www.cloudflare.com/cdn-cgi/trace";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refresh = this::refresh;
     private VpnStore store;
     private VpnList list = new VpnList();
-    private LinearLayout rows;
-    private Button find;
-    private boolean testing;
+    private VpnPage page;
+    private String progress; // Set while something runs in the background.
     private boolean resumed;
-    private Switch enabled;
-    private TextView status;
-    private Button restart;
+    private String measured; // The configuration whose response time was measured on this visit.
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        setTitle("VPN");
         store = new VpnStore(this);
-        int space = Math.round(16 * getResources().getDisplayMetrics().density);
-
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(space, space, space, space);
-
-        enabled = new Switch(this);
-        enabled.setText("Use VPN for YouTube Music");
-        enabled.setTextSize(18);
-        enabled.setMinHeight(space * 3);
-        enabled.setOnClickListener(view -> {
-            store.setEnabled(enabled.isChecked());
-            refresh();
-        });
-        page.addView(enabled, matchWidth());
-
-        status = new TextView(this);
-        status.setTextSize(16);
-        status.setPadding(0, space / 2, 0, space);
-        page.addView(status, matchWidth());
-
-        restart = button("Restart app", view -> restartApp());
-        page.addView(restart, matchWidth());
-        page.addView(button("Sign in to Proton VPN (free)", view -> {
-            if (!testing) startActivity(new Intent(this, ProtonLoginActivity.class));
-        }), matchWidth());
-        find = button("Find the fastest VPN", view -> findBest());
-        page.addView(find, matchWidth());
-        page.addView(button("Import WireGuard .conf files", view -> pickConfigs()), matchWidth());
-        rows = new LinearLayout(this);
-        rows.setOrientation(LinearLayout.VERTICAL);
-        rows.setPadding(0, space, 0, 0);
-        page.addView(rows, matchWidth());
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFitsSystemWindows(true);
-        scroll.addView(page);
-        setContentView(scroll);
+        page = new VpnPage(this, this);
+        setContentView(page.root);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         resumed = true;
-        if (!testing) load();
-        showRows();
+        if (progress == null) load();
         refresh();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        resumed = false;
+        handler.removeCallbacks(refresh);
     }
 
     private void load() {
@@ -108,36 +72,29 @@ public final class VpnSettingsActivity extends Activity {
         }
     }
 
-    @Override
-    protected void onPause() {
-        super.onPause();
-        resumed = false;
-        handler.removeCallbacks(refresh);
-    }
-
     private void refresh() {
         handler.removeCallbacks(refresh);
-        boolean hasConfig = !list.isEmpty();
-        boolean on = store.isEnabled();
         boolean applied = VpnPatch.isApplied();
-        enabled.setEnabled(hasConfig);
-        enabled.setChecked(on);
-        find.setVisibility(hasConfig ? View.VISIBLE : View.GONE);
-        find.setEnabled(!testing);
-        restart.setVisibility(on != applied ? View.VISIBLE : View.GONE);
-        if (!testing) {
-            status.setText(TunnelPolicy.describe(on, hasConfig, applied, applied ? VpnPatch.nativeStatus() : null));
+        VpnPage.State state = new VpnPage.State();
+        state.on = store.isEnabled();
+        state.needsRestart = state.on != applied;
+        state.vpns = list.all();
+        state.protonServers = list.countProton();
+        state.progress = progress;
+        state.status = TunnelPolicy.describe(
+                state.on, !state.vpns.isEmpty(), applied, applied ? VpnPatch.nativeStatus() : null);
+        if (applied) {
+            for (VpnList.Vpn vpn : state.vpns) if (isActive(vpn)) state.active = vpn;
         }
+        if (state.status.level == TunnelPolicy.Level.GOOD) {
+            state.details = VpnDetails.parse(VpnPatch.nativeDetails(),
+                    state.active == null ? null : state.active.name, state.active == null ? 0 : state.active.speed);
+            if (state.active != null && progress == null && !state.active.config.equals(measured)) {
+                measure(state.active);
+            }
+        }
+        page.show(state);
         if (resumed) handler.postDelayed(refresh, REFRESH_MILLISECONDS);
-    }
-
-    private void showRows() {
-        rows.removeAllViews();
-        boolean applied = VpnPatch.isApplied();
-        for (VpnList.Vpn vpn : list.all()) {
-            boolean active = applied && isActive(vpn);
-            rows.addView(button(VpnList.describe(vpn, active), view -> showActions(vpn)), matchWidth());
-        }
     }
 
     private static boolean isActive(VpnList.Vpn vpn) {
@@ -148,80 +105,203 @@ public final class VpnSettingsActivity extends Activity {
         }
     }
 
-    private void showActions(VpnList.Vpn vpn) {
-        if (testing) return;
-        new AlertDialog.Builder(this)
-                .setTitle(vpn.name)
-                .setItems(new String[]{"Use this VPN", "Remove"}, (dialog, which) -> {
+    private void measure(VpnList.Vpn vpn) {
+        measured = vpn.config;
+        inBackground(() -> {
+            int speed = test(vpn);
+            if (speed > 0) handler.post(() -> list.setSpeed(vpn.config, speed));
+        });
+    }
+
+    private static int test(VpnList.Vpn vpn) {
+        try {
+            return NativeTunnel.test(vpn.config);
+        } catch (LinkageError ex) {
+            Log.e(VpnPatch.TAG, "Test failure", ex);
+            return VpnList.FAILED;
+        }
+    }
+
+    @Override
+    public void back() {
+        finish();
+    }
+
+    @Override
+    public void turn(boolean on) {
+        store.setEnabled(on);
+        refresh();
+    }
+
+    @Override
+    public void restart() {
+        VpnPatch.restart(this);
+    }
+
+    @Override
+    public void signIn() {
+        startActivity(new Intent(this, ProtonLoginActivity.class));
+    }
+
+    @Override
+    public void manageProton() {
+        dialog().setTitle("Proton VPN")
+                .setItems(new String[]{"Get new servers (sign in again)", "Remove Proton VPN"}, (dialog, which) -> {
+                    if (which == 0) signIn();
+                    else confirmRemoveProton();
+                })
+                .show();
+    }
+
+    private void confirmRemoveProton() {
+        dialog().setTitle("Remove Proton VPN?")
+                .setMessage("Its servers are removed from this app. You have to sign in to use them again.")
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("Remove", (dialog, which) -> {
+                    list.removeProton();
+                    save();
+                    refresh();
+                })
+                .show();
+    }
+
+    @Override
+    public void reconnect() {
+        for (VpnList.Vpn vpn : list.all()) {
+            if (isActive(vpn)) {
+                use(vpn);
+                return;
+            }
+        }
+    }
+
+    @Override
+    public void openServer(VpnList.Vpn vpn) {
+        if (progress != null) return;
+        boolean active = VpnPatch.isApplied() && isActive(vpn);
+        String country = VpnDetails.country(vpn.name);
+        dialog().setTitle(country == null ? vpn.name : country)
+                .setItems(new String[]{active ? "Reconnect" : "Use this server", "Remove"}, (dialog, which) -> {
                     if (which == 0) {
-                        list.prefer(vpn.config);
-                        saveAndUse();
+                        use(vpn);
                     } else {
                         list.remove(vpn.config);
                         save();
-                        showRows();
                         refresh();
                     }
                 })
                 .show();
     }
 
-    /** Tests one VPN at a time, as free plans often allow a single connection. */
-    private void findBest() {
-        if (testing || list.isEmpty()) return;
-        testing = true;
+    /** Switches at once if the VPN is running, or else turns it on. */
+    private void use(VpnList.Vpn vpn) {
+        list.prefer(vpn.config);
+        if (!save()) return;
+        measured = null;
+        boolean switched = false;
+        try {
+            switched = VpnPatch.isApplied() && store.isEnabled() && NativeTunnel.use(vpn.config);
+        } catch (LinkageError ex) {
+            Log.e(VpnPatch.TAG, "Switch failure", ex);
+        }
+        if (switched) {
+            refresh();
+            return;
+        }
+        store.setEnabled(true);
         refresh();
+        dialog().setMessage("Restart YouTube Music to use " + vpn.name + "?")
+                .setNegativeButton("Later", null)
+                .setPositiveButton("Restart", (dialog, which) -> restart())
+                .show();
+    }
+
+    @Override
+    public void checkAddress() {
+        if (progress != null) return;
+        progress = "Checking what websites see…";
+        refresh();
+        inBackground(() -> {
+            String vpn;
+            try {
+                vpn = NativeTunnel.address();
+            } catch (LinkageError ex) {
+                vpn = null;
+            }
+            String result = VpnDetails.explainAddress(vpn, directAddress());
+            handler.post(() -> {
+                progress = null;
+                refresh();
+                if (gone()) return;
+                dialog().setTitle("Address check").setMessage(result)
+                        .setPositiveButton(android.R.string.ok, null).show();
+            });
+        });
+    }
+
+    /** This request deliberately does not use the VPN, to compare the two. */
+    private static String directAddress() {
+        try {
+            HttpURLConnection connection = (HttpURLConnection) new URL(ADDRESS_URL).openConnection();
+            try {
+                connection.setConnectTimeout(CHECK_TIMEOUT_MILLISECONDS);
+                connection.setReadTimeout(CHECK_TIMEOUT_MILLISECONDS);
+                if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
+                return VpnDetails.parseTrace(read(connection.getInputStream()));
+            } finally {
+                connection.disconnect();
+            }
+        } catch (IOException | RuntimeException ex) {
+            Log.e(VpnPatch.TAG, "Address check failure", ex);
+            return null;
+        }
+    }
+
+    /** Tests one VPN at a time, as free plans often allow a single connection. */
+    @Override
+    public void findFastest() {
+        if (progress != null || list.isEmpty()) return;
         List<VpnList.Vpn> vpns = list.all();
-        new Thread(() -> {
+        progress = "Testing the servers…";
+        refresh();
+        inBackground(() -> {
             for (int i = 0; i < vpns.size(); i++) {
                 VpnList.Vpn vpn = vpns.get(i);
-                String progress = "Testing " + vpn.name + " (" + (i + 1) + " of " + vpns.size() + ")";
-                handler.post(() -> status.setText(progress));
-                int speed;
-                try {
-                    speed = NativeTunnel.test(vpn.config);
-                } catch (LinkageError ex) {
-                    Log.e(VpnPatch.TAG, "Test failure", ex);
-                    speed = VpnList.FAILED;
-                }
-                int result = speed;
+                String step = "Testing " + vpn.name + " (" + (i + 1) + " of " + vpns.size() + ")…";
                 handler.post(() -> {
-                    list.setSpeed(vpn.config, result);
-                    showRows();
+                    progress = step;
+                    if (resumed) refresh();
                 });
+                int speed = test(vpn);
+                handler.post(() -> list.setSpeed(vpn.config, speed));
             }
             handler.post(this::finishTest);
-        }, "N2K02 VPN test").start();
+        });
     }
 
     private void finishTest() {
-        testing = false;
+        progress = null;
         if (!list.hasWorking()) {
             // Most likely the phone is offline, so the order is kept.
             save();
             refresh();
-            message("No VPN responded. Check your connection.");
+            message("No server responded. Check your connection.");
             return;
         }
         list.sortBest();
-        VpnList.Vpn best = list.all().get(0);
         save();
-        showRows();
         refresh();
-        if (isFinishing() || isDestroyed()) return;
-        if (VpnPatch.isApplied() && isActive(best)) {
-            message(best.name + " is the fastest and already in use");
-            return;
-        }
-        new AlertDialog.Builder(this)
-                .setMessage(best.name + " is the fastest (" + best.speed + " ms). Restart the app to use it?")
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton("Restart", (dialog, which) -> saveAndUse())
-                .show();
+        if (gone()) return;
+        VpnList.Vpn best = list.all().get(0);
+        String country = VpnDetails.country(best.name);
+        message((country == null ? best.name : country) + " is the fastest (" + best.speed + " ms)");
+        if (VpnPatch.isApplied() && isActive(best)) return;
+        use(best);
     }
 
-    private void pickConfigs() {
-        if (testing) return;
+    @Override
+    public void importFiles() {
+        if (progress != null) return;
         // .conf has no MIME type of its own.
         startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
@@ -260,10 +340,9 @@ public final class VpnSettingsActivity extends Activity {
             }
         }
         if (imported > 0) save();
-        showRows();
         refresh();
         if (problem != null) message("Not imported. " + problem);
-        else if (imported > 0) findBest();
+        else if (imported > 0) findFastest();
     }
 
     private String fileName(Uri uri) {
@@ -287,40 +366,34 @@ public final class VpnSettingsActivity extends Activity {
         }
     }
 
-    private void saveAndUse() {
-        if (!save()) return;
-        store.setEnabled(true);
-        restartApp();
+    private String read(Uri uri) throws IOException {
+        InputStream in = getContentResolver().openInputStream(uri);
+        if (in == null) throw new IOException("Cannot open the file");
+        return read(in);
     }
 
-    private String read(Uri uri) throws IOException {
-        try (InputStream in = getContentResolver().openInputStream(uri)) {
-            if (in == null) throw new IOException("Cannot open the file");
+    private static String read(InputStream stream) throws IOException {
+        try (InputStream in = stream) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buffer = new byte[4096];
             for (int n; (n = in.read(buffer)) > 0; ) {
                 out.write(buffer, 0, n);
-                if (out.size() > MAX_CONFIG_BYTES) throw new IOException("Too large for a configuration");
+                if (out.size() > MAX_CONFIG_BYTES) throw new IOException("Too large");
             }
             return new String(out.toByteArray(), StandardCharsets.UTF_8);
         }
     }
 
-    private void restartApp() {
-        VpnPatch.restart(this);
+    private static void inBackground(Runnable work) {
+        new Thread(work, "N2K02 VPN page").start();
     }
 
-    private Button button(String text, View.OnClickListener action) {
-        Button button = new Button(this);
-        button.setText(text);
-        button.setAllCaps(false);
-        button.setOnClickListener(action);
-        return button;
+    private boolean gone() {
+        return isFinishing() || isDestroyed();
     }
 
-    private static LinearLayout.LayoutParams matchWidth() {
-        return new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    private AlertDialog.Builder dialog() {
+        return new AlertDialog.Builder(this);
     }
 
     private void message(String text) {

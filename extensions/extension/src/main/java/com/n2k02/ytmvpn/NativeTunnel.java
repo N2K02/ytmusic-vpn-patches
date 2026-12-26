@@ -35,4 +35,10 @@ final class NativeTunnel {
 
     /** @return What {@link VpnDetails#parse} reads, or an empty string without a connection. */
     static native String details();
+
+    /** Blocks. @return The address and country that websites see through the VPN, or "error: reason". */
+    static native String address();
+
+    /** Switches to this VPN, or connects again. @return False if it was added after the app started. */
+    static native boolean use(String config);
 }

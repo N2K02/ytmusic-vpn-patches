@@ -13,6 +13,8 @@ import app.morphe.patcher.patch.resourceXml
 private const val EXTENSION_CLASS = "Lcom/n2k02/ytmvpn/VpnPatch;"
 private const val SETTINGS_ACTIVITY = "com.n2k02.ytmvpn.VpnSettingsActivity"
 private const val LOGIN_ACTIVITY = "com.n2k02.ytmvpn.ProtonLoginActivity"
+// Always dark, like YouTube Music and the Morphe settings.
+private const val ACTIVITY_THEME = "@android:style/Theme.DeviceDefault.NoActionBar"
 internal const val SETTINGS_ACTION = "com.n2k02.ytmvpn.SETTINGS"
 internal const val PREFERENCE_KEY = "n2k02_vpn"
 internal const val PREFERENCE_TITLE = "VPN"
@@ -58,7 +60,7 @@ val vpnPatch = patch(
             application.appendChild("activity") {
                 setAttribute("android:name", LOGIN_ACTIVITY)
                 setAttribute("android:exported", "false")
-                setAttribute("android:theme", "@android:style/Theme.DeviceDefault.DayNight")
+                setAttribute("android:theme", ACTIVITY_THEME)
                 // Turning the phone must not reload the page while signing in.
                 setAttribute("android:configChanges", "orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode")
             }
@@ -68,7 +70,7 @@ val vpnPatch = patch(
                 // exported activities on Android 14+. The page takes no input from the caller.
                 setAttribute("android:exported", "true")
                 setAttribute("android:label", "VPN")
-                setAttribute("android:theme", "@android:style/Theme.DeviceDefault.DayNight")
+                setAttribute("android:theme", ACTIVITY_THEME)
                 appendChild("intent-filter") {
                     appendChild("action") { setAttribute("android:name", SETTINGS_ACTION) }
                     appendChild("category") {

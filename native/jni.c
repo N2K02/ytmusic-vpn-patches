@@ -63,3 +63,15 @@ JNI(jstring, proton)(JNIEnv *env, jclass type, jstring account, jstring logicals
 JNI(jstring, details)(JNIEnv *env, jclass type) {
     return take(env, goDetails());
 }
+
+JNI(jstring, address)(JNIEnv *env, jclass type) {
+    return take(env, goAddress());
+}
+
+JNI(jboolean, use)(JNIEnv *env, jclass type, jstring config) {
+    const char *c = (*env)->GetStringUTFChars(env, config, NULL);
+    if (c == NULL) return JNI_FALSE;
+    jboolean result = goUse((char *) c) ? JNI_TRUE : JNI_FALSE;
+    (*env)->ReleaseStringUTFChars(env, config, c);
+    return result;
+}

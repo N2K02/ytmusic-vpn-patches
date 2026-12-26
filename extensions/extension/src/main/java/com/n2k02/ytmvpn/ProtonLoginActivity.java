@@ -44,15 +44,13 @@ public final class ProtonLoginActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        setTitle("Proton VPN");
         // Keeps the password out of screenshots and the recent apps.
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         int space = Math.round(16 * getResources().getDisplayMetrics().density);
 
-        status = new TextView(this);
-        status.setPadding(space, space / 2, space, space / 2);
-        status.setText("Sign in to Proton. The VPN then sets itself up.");
+        status = Ui.text(this, "Sign in to Proton. The VPN then sets itself up.", 14, Ui.TEXT_SECONDARY, false);
+        status.setPadding(space, 0, space, space);
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
@@ -61,9 +59,7 @@ public final class ProtonLoginActivity extends Activity {
         userAgent = web.getSettings().getUserAgentString();
         web.setWebViewClient(new Client());
 
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setFitsSystemWindows(true);
+        LinearLayout page = Ui.page(this, "Proton VPN", this::finish);
         page.addView(status, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         page.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));

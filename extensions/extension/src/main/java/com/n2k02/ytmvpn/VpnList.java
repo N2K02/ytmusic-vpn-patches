@@ -120,9 +120,21 @@ final class VpnList {
         return false;
     }
 
+    /** Removes everything that signing in to Proton added. */
+    void removeProton() {
+        vpns.removeIf(vpn -> VpnDetails.isProton(vpn.name));
+    }
+
+    int countProton() {
+        int count = 0;
+        for (Vpn vpn : vpns) if (VpnDetails.isProton(vpn.name)) count++;
+        return count;
+    }
+
     static String describe(Vpn vpn, boolean active) {
-        String speed = vpn.speed > 0 ? vpn.speed + " ms" : vpn.speed == NOT_TESTED ? "not tested" : "did not respond";
-        return vpn.name + "\n" + (active ? "In use, " : "") + speed;
+        String speed = vpn.speed > 0 ? vpn.speed + " ms" : vpn.speed == NOT_TESTED ? "" : "Did not respond";
+        if (!active) return speed.isEmpty() ? "Not tested yet" : speed;
+        return speed.isEmpty() ? "In use" : "In use · " + speed;
     }
 
     private static String clean(String text) {
