@@ -31,6 +31,7 @@ val patchListGeneratorClasspath = configurations.create("patchListGeneratorClass
 dependencies {
     compileOnly(libs.gson)
     patchListGeneratorClasspath(libs.gson)
+    testImplementation(kotlin("test"))
 
     // Android API level 26 is the minimum API the patches are compiled for (see buildAndroid).
     signature(libs.android.api.signature) { artifact { type = "signature" } }
@@ -43,6 +44,10 @@ animalsniffer {
 }
 
 tasks {
+    test {
+        useJUnitPlatform()
+    }
+
     val patchesFile = jar.flatMap { it.archiveFile }
 
     register<JavaExec>("generatePatchesList") {

@@ -8,7 +8,20 @@ Only YouTube Music uses it. There is no Android VPN connection, and other apps a
 1. In Morphe Manager, add `https://github.com/N2K02/ytmusic-vpn-patches` as a source, next to the Morphe patches.
    Turn on pre-releases for it to test versions from the `dev` branch.
 2. Patch YouTube Music with both sources. Include **Built-in VPN**, and include Morphe's **Network proxy**.
-3. In YouTube Music, open Settings > VPN, import a WireGuard `.conf` file and restart the app.
+3. In YouTube Music, open the Morphe settings and tap **VPN** under Miscellaneous.
+4. Tap **Sign in to Proton VPN (free)** and sign in. The VPN is set up with Proton's default settings
+   for the best servers of your plan, turned on, and the app restarts.
+
+Other providers work too: import their WireGuard `.conf` files, and use **Find the fastest VPN** to compare them.
+
+The sign-in is Proton's own web page, and the patch does not read what is typed there. The app then stays
+signed in: the session is stored encrypted on the phone, renewed like the website does, and only used for the
+server list and for registering VPN keys named "YouTube Music" (listed and revocable at
+account.protonvpn.com > Downloads). **Sign out and remove** ends the session. This is not an official Proton
+feature, and it can stop working when Proton changes its website.
+
+Once a day, or when nothing works, servers that Proton removed or that did not respond are replaced, in the same
+country if possible. A **favourite** is always used first, and **Add a country** offers what your plan includes.
 
 Leave the *setting* of Network proxy off. The patch is only needed so that requests made by other
 Morphe patches, such as stream spoofing, use the VPN too. If the setting is on, the two compete.
@@ -16,8 +29,15 @@ Morphe patches, such as stream spoofing, use the VPN too. If the setting is on, 
 ## What to expect
 
 - When the VPN is on but down, traffic is blocked instead of connecting directly.
+- If the VPN in use stops working, the next one in the list takes over by itself.
+- If a network blocks the usual WireGuard port, other ports of Proton are tried.
 - "Connected" is only shown after a real handshake with the server.
-- The configuration is encrypted with the Android Keystore and is not part of settings exports.
+- Servers can be switched without restarting the app. If the chosen one does not respond, the one that
+  worked before is used again.
+- The log (tag `N2K02 VPN`) tells why a server failed. It never contains keys, addresses or websites.
+- **Check that I'm hidden** asks Cloudflare which address it sees, once through the VPN and once directly,
+  and compares the two. It only runs when tapped.
+- Configurations are encrypted with the Android Keystore and are not part of settings exports.
 - Not covered: Google sign-in and push messages (MicroG is a separate app), Cast, web pages opened by
   the app, and code that does not use the app's Cronet network stack.
 
@@ -25,9 +45,14 @@ Morphe patches, such as stream spoofing, use the VPN too. If the setting is on, 
 
     cd native && go test ./tunnel && cd ..
     ANDROID_NDK_HOME=/path/to/ndk native/build-android.sh
-    ./gradlew :extensions:extension:testDebugUnitTest buildAndroid
+    ./gradlew :extensions:extension:testDebugUnitTest :patches:test buildAndroid
 
 <!-- PATCHES_START -->
+> **[v1.0.0-dev.8](https://github.com/N2K02/ytmusic-vpn-patches/releases/tag/v1.0.0-dev.8)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`dev`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**1 patch** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
+
+| # | App | Patches | Version | Package |
+|---|---|---|---|---|
+| 1 | [**YouTube Music**](PATCHES.md#youtube-music-comgoogleandroidappsyoutubemusic) | 1 | `experimental 9.51.51`, `experimental 9.50.51`, `experimental 9.44.56`, `9.35.54`, `9.15.51` | [`com.google.android.apps.youtube.music`](https://play.google.com/store/apps/details?id=com.google.android.apps.youtube.music) |
 <!-- PATCHES_END -->
 
 ## License

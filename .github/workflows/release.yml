@@ -42,13 +42,17 @@ jobs:
 
       - name: Test the WireGuard engine
         working-directory: native
-        run: go test -race -count=1 ./tunnel
+        run: go test -race -count=1 ./tunnel ./proton
 
       - name: Build the WireGuard engine
         run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" native/build-android.sh
 
-      - name: Test the extension
-        run: ./gradlew :extensions:extension:testDebugUnitTest --no-daemon
+      - name: Test the extension and the patch
+        run: ./gradlew :extensions:extension:testDebugUnitTest :patches:test --no-daemon
+
+      # The tests build the previous version, which must not be part of the release.
+      - name: Remove the test build
+        run: find patches/build/libs -name '*.mpp' -delete
 
       # Semantic release runs its own Gradle build command.
       # Only dev and main branch will generate a release as specified by .releaserc
