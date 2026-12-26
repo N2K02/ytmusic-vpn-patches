@@ -1,3 +1,9 @@
+## [1.0.0-dev.7](https://github.com/N2K02/ytmusic-vpn-patches/compare/v1.0.0-dev.6...v1.0.0-dev.7) (2026-12-26)
+
+### ✨ New Features
+
+* **YouTube Music - Built-in VPN:** Connect faster, and explain when a server does not respond ([939f7d7](https://github.com/N2K02/ytmusic-vpn-patches/commit/939f7d776aa67ccc8027e637a983cc47a17befa8))
+
 ## [1.0.0-dev.6](https://github.com/N2K02/ytmusic-vpn-patches/compare/v1.0.0-dev.5...v1.0.0-dev.6) (2026-12-26)
 
 ### ✨ New Features
