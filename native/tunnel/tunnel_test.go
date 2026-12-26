@@ -143,6 +143,10 @@ func stoppableServer(t *testing.T) (conf string, stop func()) {
 		if r.Header.Get("Proxy-Authorization") != "" {
 			t.Error("proxy password reached the server")
 		}
+		if r.URL.Path == "/trace" {
+			fmt.Fprintf(w, "fl=1\nip=%s\nloc=JP\n", strings.Split(r.RemoteAddr, ":")[0])
+			return
+		}
 		body, _ := io.ReadAll(r.Body)
 		fmt.Fprintf(w, "%s from %s", bytes.ToUpper(body), strings.Split(r.RemoteAddr, ":")[0])
 	}))
@@ -381,4 +385,56 @@ func TestDetailsOfARealConnection(t *testing.T) {
 	if !strings.Contains(got, "server=127.0.0.1:") || strings.Contains(got, "received=0\n") || strings.Contains(got, "private") {
 		t.Fatalf("got %q", got)
 	}
+}
+
+func TestAddressIsTheOneOfTheVPN(t *testing.T) {
+	tunnel := start(t, fakeServer(t))
+	if _, _, err := start(t, strings.Replace(sample(t), "192.0.2.1:51820", "127.0.0.1:9", 1)).Address("http://10.9.0.1/trace"); err == nil {
+		t.Fatal("answered without a VPN")
+	}
+	if _, _, code := connect(t, tunnel, testProbe, "secret"); code != 200 {
+		t.Fatal(code)
+	}
+	ip, country, err := tunnel.Address("http://10.9.0.1/trace")
+	if err != nil || ip != "10.9.0.2" || country != "JP" {
+		t.Fatalf("%q %q %v", ip, country, err)
+	}
+	if _, _, err = parseTrace("<html>"); err == nil {
+		t.Fatal("accepted an unexpected answer")
+	}
+}
+
+func waitFor(t *testing.T, what string, done func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if done() {
+			return
+		}
+	}
+	t.Fatal("timed out: " + what)
+}
+
+func TestSwitchesWhenTheUserWants(t *testing.T) {
+	tunnel := startAll(t, parse(t, fakeServer(t)), parse(t, fakeServer(t)))
+	waitFor(t, "first", func() bool { return tunnel.Active() == 0 })
+	tunnel.Use(1)
+	waitFor(t, "second", func() bool { return tunnel.Active() == 1 })
+	if _, _, code := connect(t, tunnel, testProbe, "secret"); code != 200 {
+		t.Fatal(code)
+	}
+	tunnel.Use(0)
+	waitFor(t, "first again", func() bool { return tunnel.Active() == 0 })
+
+	// Using the same one connects again.
+	before := tunnel.current()
+	tunnel.Use(0)
+	waitFor(t, "a new session", func() bool { s := tunnel.current(); return s != nil && s != before && s.index == 0 })
+}
+
+func TestSwitchingToADeadVPNFallsBack(t *testing.T) {
+	tunnel := startAll(t, parse(t, fakeServer(t)), deadConfig(t))
+	waitFor(t, "first", func() bool { return tunnel.Active() == 0 })
+	tunnel.Use(1)
+	waitFor(t, "disconnect", func() bool { return tunnel.Active() == -1 })
+	waitFor(t, "fall back", func() bool { return tunnel.Active() == 0 })
 }

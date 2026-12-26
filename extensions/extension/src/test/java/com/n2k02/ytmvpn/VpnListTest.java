@@ -99,12 +99,23 @@ public class VpnListTest {
     }
 
     @Test
+    public void protonCanBeRemovedAlone() {
+        VpnList list = list("Proton NL-FREE#1", "Home", "Proton JP-FREE#2");
+        assertEquals(2, list.countProton());
+        list.removeProton();
+        assertEquals("Home", names(list));
+        assertEquals(0, list.countProton());
+    }
+
+    private static String describe(int speed, boolean active) {
+        return VpnList.describe(new VpnList.Vpn("a", "c", speed), active);
+    }
+
+    @Test
     public void describes() {
-        VpnList list = list("a");
-        assertTrue(VpnList.describe(list.all().get(0), false).endsWith("not tested"));
-        list.setSpeed("config a", 42);
-        assertEquals("a\nIn use, 42 ms", VpnList.describe(list.all().get(0), true));
-        list.setSpeed("config a", VpnList.FAILED);
-        assertTrue(VpnList.describe(list.all().get(0), false).endsWith("did not respond"));
+        assertEquals("Not tested yet", describe(VpnList.NOT_TESTED, false));
+        assertEquals("In use", describe(VpnList.NOT_TESTED, true));
+        assertEquals("In use · 42 ms", describe(42, true));
+        assertEquals("Did not respond", describe(VpnList.FAILED, false));
     }
 }

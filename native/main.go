@@ -79,6 +79,24 @@ func goTest(text *C.char) C.int {
 	return C.int(max(1, took.Milliseconds()))
 }
 
+// goUse switches to a configuration without a restart. It returns 0 if the running VPN does not
+// know it, as it was added later.
+//
+//export goUse
+func goUse(text *C.char) C.int {
+	config, err := tunnel.Parse(C.GoString(text))
+	if err != nil {
+		return 0
+	}
+	running := get()
+	index := find(running, config)
+	if index < 0 {
+		return 0
+	}
+	running.Use(index)
+	return 1
+}
+
 // goIsActive tells if this configuration is the one in use.
 //
 //export goIsActive
@@ -108,6 +126,22 @@ func goProton(account, logicals *C.char) *C.char {
 		text.WriteString(plan.Name + field + plan.Body + field + plan.Config + separator)
 	}
 	return C.CString(text.String())
+}
+
+// goAddress returns the address and country that websites see through the VPN, separated by a
+// space, or "error: reason".
+//
+//export goAddress
+func goAddress() *C.char {
+	running := get()
+	if running == nil {
+		return C.CString("error: the VPN is not running")
+	}
+	ip, country, err := running.Address(tunnel.AddressURL)
+	if err != nil {
+		return C.CString("error: " + err.Error())
+	}
+	return C.CString(ip + " " + country)
 }
 
 // goDetails returns lines of key=value about the connection, or an empty string.

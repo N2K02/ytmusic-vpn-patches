@@ -52,6 +52,7 @@ type Tunnel struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	suspect  chan struct{} // Signals that connections through the VPN are failing.
+	want     chan int      // The configuration that the user wants to use now.
 	done     chan struct{} // Closed when the supervisor has cleaned up.
 
 	mu      sync.Mutex
@@ -82,6 +83,7 @@ func Start(configs []*Config, probe, user, password string) (*Tunnel, error) {
 		ctx:      ctx,
 		cancel:   cancel,
 		suspect:  make(chan struct{}, 1),
+		want:     make(chan int, 1),
 		done:     make(chan struct{}),
 		changed:  make(chan struct{}),
 	}
@@ -99,6 +101,19 @@ func (t *Tunnel) Active() int {
 		return s.index
 	}
 	return -1
+}
+
+// Use switches to a configuration, or connects again if it is the one in use. If it does not
+// work, the next one is tried as usual.
+func (t *Tunnel) Use(index int) {
+	select {
+	case <-t.want: // Only the last choice counts.
+	default:
+	}
+	select {
+	case t.want <- index:
+	default:
+	}
 }
 
 // Close stops the proxy and the VPN.
@@ -134,9 +149,17 @@ func (t *Tunnel) supervise() {
 			if _, err = measure(t.ctx, s.net, t.probe, 1); err == nil {
 				failures, wait = 0, time.Second
 				t.publish(s, "")
-				t.watch(s)
+				next := t.watch(s)
 				err = errors.New("the VPN server stopped responding")
+				if next >= 0 {
+					err = errors.New("switching the server")
+				}
 				t.publish(nil, err.Error())
+				if next >= 0 {
+					s.device.Close()
+					i = next - 1 // The loop adds one.
+					continue
+				}
 			}
 			s.device.Close()
 		}
@@ -150,28 +173,33 @@ func (t *Tunnel) supervise() {
 		}
 		select {
 		case <-t.ctx.Done():
+		case next := <-t.want:
+			i = next - 1
 		case <-time.After(wait):
 			wait = min(wait*2, maxRetryWait)
 		}
 	}
 }
 
-// watch returns when the session no longer works. A failed connection alone is no proof, as a
+// watch returns when the session no longer works, or with the index that the user wants instead,
+// which is -1 otherwise. A failed connection alone is no proof, as a
 // website can be down too, so the VPN is checked before it is given up.
-func (t *Tunnel) watch(s *session) {
+func (t *Tunnel) watch(s *session) int {
+	var pause <-chan time.Time
+	suspect := t.suspect
 	for {
 		select {
 		case <-t.ctx.Done():
-			return
-		case <-t.suspect:
-		}
-		if _, err := measure(t.ctx, s.net, t.probe, 1); err != nil {
-			return
-		}
-		select {
-		case <-t.ctx.Done():
-			return
-		case <-time.After(suspectPause):
+			return -1
+		case next := <-t.want:
+			return next
+		case <-pause:
+			pause, suspect = nil, t.suspect
+		case <-suspect:
+			if _, err := measure(t.ctx, s.net, t.probe, 1); err != nil {
+				return -1
+			}
+			pause, suspect = time.After(suspectPause), nil
 		}
 	}
 }

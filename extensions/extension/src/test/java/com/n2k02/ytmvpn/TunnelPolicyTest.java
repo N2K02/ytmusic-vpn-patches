@@ -24,23 +24,30 @@ public class TunnelPolicyTest {
         assertEquals(TunnelPolicy.BLOCKED_PORT, TunnelPolicy.proxyPort(true, false, 4000));
     }
 
+    private static TunnelPolicy.Status describe(boolean enabled, boolean hasConfig, boolean applied, String status) {
+        return TunnelPolicy.describe(enabled, hasConfig, applied, status);
+    }
+
     @Test
     public void onlyAWorkingVpnIsShownAsConnected() {
-        assertEquals("Connected", TunnelPolicy.describe(true, true, true, "connected"));
-        assertEquals("Connected, idle", TunnelPolicy.describe(true, true, true, "idle"));
-        for (String status : new String[]{"connecting", "error: x", "", null}) {
-            assertTrue(TunnelPolicy.describe(true, true, true, status).contains("blocked"));
+        for (String status : new String[]{"connected", "idle"}) {
+            assertEquals("Connected", describe(true, true, true, status).title);
+            assertEquals(TunnelPolicy.Level.GOOD, describe(true, true, true, status).level);
         }
-        assertTrue(TunnelPolicy.describe(true, true, true, "error: no route").contains("no route"));
+        for (String status : new String[]{"connecting", "error: x", "", null}) {
+            assertTrue(describe(true, true, true, status).level != TunnelPolicy.Level.GOOD);
+            assertTrue(describe(true, true, true, status).text.contains("offline"));
+        }
+        assertTrue(describe(true, true, true, "error: no route").text.contains("no route"));
     }
 
     @Test
     public void explainsWhatIsMissing() {
-        assertTrue(TunnelPolicy.describe(false, false, false, null).contains("Not set up"));
-        assertTrue(TunnelPolicy.describe(true, true, false, null).contains("turn the VPN on"));
-        assertTrue(TunnelPolicy.describe(false, true, true, "connected").contains("turn the VPN off"));
+        assertEquals("Not set up", describe(false, false, false, null).title);
+        assertTrue(describe(true, true, false, null).text.contains("VPN on"));
+        assertTrue(describe(false, true, true, "connected").text.contains("VPN off"));
         // The configuration was removed while the tunnel was running.
-        assertTrue(TunnelPolicy.describe(false, false, true, "connected").contains("turn the VPN off"));
-        assertEquals("Off", TunnelPolicy.describe(false, true, false, null));
+        assertTrue(describe(false, false, true, "connected").text.contains("VPN off"));
+        assertEquals("Off", describe(false, true, false, null).title);
     }
 }
