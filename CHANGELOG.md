@@ -1,3 +1,9 @@
+## [1.0.0-dev.3](https://github.com/N2K02/ytmusic-vpn-patches/compare/v1.0.0-dev.2...v1.0.0-dev.3) (2026-12-26)
+
+### 🐛 Bug Fixes
+
+* **YouTube Music - Built-in VPN:** Show the VPN in the Morphe settings too ([78dfe2c](https://github.com/N2K02/ytmusic-vpn-patches/commit/78dfe2c38db571d7f55335a2228ebdd09915b224))
+
 ## [1.0.0-dev.2](https://github.com/N2K02/ytmusic-vpn-patches/compare/v1.0.0-dev.1...v1.0.0-dev.2) (2026-12-26)
 
 ### ✨ New Features
