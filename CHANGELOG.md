@@ -1,3 +1,20 @@
+## 1.0.0 (2026-12-26)
+
+### ✨ New Features
+
+* **YouTube Music - Built-in VPN:** Connect faster, and explain when a server does not respond ([939f7d7](https://github.com/N2K02/ytmusic-vpn-patches/commit/939f7d776aa67ccc8027e637a983cc47a17befa8))
+* **YouTube Music - Built-in VPN:** Favourite server, more countries, and automatic server updates with a session that stays signed in ([9be8500](https://github.com/N2K02/ytmusic-vpn-patches/commit/9be8500d745eb025f2954dba0b207d7b66599089))
+* **YouTube Music - Built-in VPN:** Find the fastest VPN and switch when one fails ([a1eb711](https://github.com/N2K02/ytmusic-vpn-patches/commit/a1eb711a272390a944cb7e6cabd4311d2360ed02))
+* **YouTube Music - Built-in VPN:** New VPN page with connection details, address check and instant server switching ([e2195ca](https://github.com/N2K02/ytmusic-vpn-patches/commit/e2195caa0f41abc0a50832666660084c93ee3e97))
+* **YouTube Music - Built-in VPN:** Set up the VPN by signing in to Proton ([216b3a4](https://github.com/N2K02/ytmusic-vpn-patches/commit/216b3a4925e3184687ab644ee1facce5c329a563))
+* **YouTube Music:** Add Built-in VPN patch ([696b17b](https://github.com/N2K02/ytmusic-vpn-patches/commit/696b17b8d2b2c35213e0b4984f172a5514b6b48e))
+
+### 🐛 Bug Fixes
+
+* **YouTube Music - Built-in VPN:** Move the VPN to Miscellaneous and add an icon ([0d22142](https://github.com/N2K02/ytmusic-vpn-patches/commit/0d221429309438dc0f9303f779a4305689f0fad6))
+* **YouTube Music - Built-in VPN:** Show the VPN in the Morphe settings only ([d5eaea6](https://github.com/N2K02/ytmusic-vpn-patches/commit/d5eaea6718f5f3b6f60f1b8bbb46792171c9281f))
+* **YouTube Music - Built-in VPN:** Show the VPN in the Morphe settings too ([78dfe2c](https://github.com/N2K02/ytmusic-vpn-patches/commit/78dfe2c38db571d7f55335a2228ebdd09915b224))
+
 ## [1.0.0-dev.8](https://github.com/N2K02/ytmusic-vpn-patches/compare/v1.0.0-dev.7...v1.0.0-dev.8) (2026-12-26)
 
 ### ✨ New Features
