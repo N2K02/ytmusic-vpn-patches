@@ -14,10 +14,14 @@ Only YouTube Music uses it. There is no Android VPN connection, and other apps a
 
 Other providers work too: import their WireGuard `.conf` files, and use **Find the fastest VPN** to compare them.
 
-The sign-in is Proton's own web page. The patch does not read what is typed there. It uses the
-session once, to register up to 3 keys named "YouTube Music" (listed and revocable at
-account.protonvpn.com > Downloads), and then removes the session from the app. This is not an official
-Proton feature, and it can stop working when Proton changes its website.
+The sign-in is Proton's own web page, and the patch does not read what is typed there. The app then stays
+signed in: the session is stored encrypted on the phone, renewed like the website does, and only used for the
+server list and for registering VPN keys named "YouTube Music" (listed and revocable at
+account.protonvpn.com > Downloads). **Sign out and remove** ends the session. This is not an official Proton
+feature, and it can stop working when Proton changes its website.
+
+Once a day, or when nothing works, servers that Proton removed or that did not respond are replaced, in the same
+country if possible. A **favourite** is always used first, and **Add a country** offers what your plan includes.
 
 Leave the *setting* of Network proxy off. The patch is only needed so that requests made by other
 Morphe patches, such as stream spoofing, use the VPN too. If the setting is on, the two compete.
@@ -26,6 +30,7 @@ Morphe patches, such as stream spoofing, use the VPN too. If the setting is on, 
 
 - When the VPN is on but down, traffic is blocked instead of connecting directly.
 - If the VPN in use stops working, the next one in the list takes over by itself.
+- If a network blocks the usual WireGuard port, other ports of Proton are tried.
 - "Connected" is only shown after a real handshake with the server.
 - Servers can be switched without restarting the app. If the chosen one does not respond, the one that
   worked before is used again.

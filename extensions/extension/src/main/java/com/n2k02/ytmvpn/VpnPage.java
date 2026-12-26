@@ -32,6 +32,8 @@ final class VpnPage {
 
         void findFastest();
 
+        void addCountry();
+
         void checkAddress();
 
         void reconnect();
@@ -49,7 +51,12 @@ final class VpnPage {
         List<VpnList.Vpn> vpns = new ArrayList<>();
         /** The VPN in use, or null. */
         VpnList.Vpn active;
+        VpnList.Vpn favourite;
         int protonServers;
+        /** Whether the servers of the Proton account can be updated. */
+        boolean signedIn;
+        /** When that was last done, in words. */
+        String updated = "";
         Map<String, String> details = new HashMap<>();
     }
 
@@ -139,9 +146,9 @@ final class VpnPage {
         // Views are only built again when something other than a value changed, so that the page
         // does not jump or lose the focus every second.
         StringBuilder now = new StringBuilder();
-        now.append(connected).append(state.needsRestart).append(state.protonServers).append(state.progress != null)
+        now.append(connected).append(state.needsRestart).append(state.protonServers).append(state.signedIn).append(state.updated).append(state.progress != null)
                 .append(state.details.keySet());
-        for (VpnList.Vpn vpn : state.vpns) now.append(vpn.name).append(vpn.speed).append(vpn == state.active);
+        for (VpnList.Vpn vpn : state.vpns) now.append(vpn.name).append(vpn.speed).append(vpn == state.active).append(vpn == state.favourite);
         if (!now.toString().equals(shown)) {
             shown = now.toString();
             build(state, connected);
@@ -181,20 +188,24 @@ final class VpnPage {
                 String country = VpnDetails.country(vpn.name);
                 String about = VpnList.describe(vpn, vpn == state.active);
                 sections.addView(Ui.row(context, Ui.Icon.SERVER, VpnDetails.flag(vpn.name),
-                        country == null ? vpn.name : country,
+                        (vpn == state.favourite ? "★ " : "") + VpnDetails.place(vpn.name),
                         country == null ? about : vpn.name.substring("Proton ".length()) + " · " + about,
                         () -> actions.openServer(vpn)), Ui.wide());
             }
             if (state.vpns.size() > 1 && idle) {
-                row(Ui.Icon.SPEED, "Find the fastest server", "Tests all of them and switches", actions::findFastest);
+                row(Ui.Icon.SPEED, "Find the fastest server", state.favourite == null
+                        ? "Tests all of them and switches" : "Your favourite is only left if it does not respond", actions::findFastest);
             }
         }
 
         if (!idle) return;
+        if (state.signedIn && !state.vpns.isEmpty()) {
+            row(Ui.Icon.ADD, "Add a country", "From the servers of your Proton plan", actions::addCountry);
+        }
         section(state.vpns.isEmpty() ? "Other providers" : "Account");
         if (state.protonServers > 0) {
-            row(Ui.Icon.PERSON, "Proton VPN", "Set up with " + state.protonServers
-                    + (state.protonServers == 1 ? " server" : " servers") + ". Tap to manage", actions::manageProton);
+            row(Ui.Icon.PERSON, "Proton VPN", state.signedIn
+                    ? "Signed in. Servers " + state.updated : "Sign in again to keep your servers up to date", actions::manageProton);
         } else if (!state.vpns.isEmpty()) {
             row(Ui.Icon.PERSON, "Sign in to Proton VPN", "Free, and sets itself up", actions::signIn);
         }

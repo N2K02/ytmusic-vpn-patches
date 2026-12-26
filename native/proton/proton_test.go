@@ -125,3 +125,72 @@ func TestRejectsUnexpectedAnswers(t *testing.T) {
 		}
 	}
 }
+
+func TestReplacesOnlyWhatCannotBeUsed(t *testing.T) {
+	list := servers(
+		entry("JP-FREE#1", 0, 0, 5, 1, "192.0.2.1", "1", peerKey),
+		entry("US-FREE#1", 0, 0, 3, 1, "192.0.2.2", "1", peerKey), // Did not respond.
+		entry("NL-FREE#1", 0, 0, 1, 0, "192.0.2.3", "1", peerKey), // Turned off.
+		entry("NL-FREE#2", 0, 0, 1, 1, "192.0.2.4", "1", peerKey),
+		entry("US-FREE#2", 0, 0, 4, 1, "192.0.2.5", "1", peerKey),
+		entry("CH#1", 2, 0, 0.1, 1, "192.0.2.6", "1", peerKey), // Not in the plan.
+		entry("RO-FREE#1", 0, 0, 6, 1, "192.0.2.7", "1", peerKey),
+	)
+	held := []Held{
+		{Name: "Proton JP-FREE#1", IP: "192.0.2.1"},
+		{Name: "Proton US-FREE#1", IP: "192.0.2.2", Failed: true},
+		{Name: "Proton NL-FREE#1", IP: "192.0.2.3"},
+		{Name: "Proton CH#1", IP: "192.0.2.6"},
+	}
+	got, err := Refresh(freeAccount, list, held)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text []string
+	for _, r := range got {
+		text = append(text, r.Old+" > "+r.Name)
+	}
+	want := []string{"Proton US-FREE#1 > Proton US-FREE#2", "Proton NL-FREE#1 > Proton NL-FREE#2", "Proton CH#1 > Proton RO-FREE#1"}
+	if !slices.Equal(text, want) {
+		t.Fatalf("%q", text)
+	}
+	if got, err = Refresh(freeAccount, list, held[:1]); err != nil || len(got) != 0 {
+		t.Fatalf("%v %v", got, err)
+	}
+	// The same name on another machine needs a new key.
+	if got, _ = Refresh(freeAccount, list, []Held{{Name: "Proton JP-FREE#1", IP: "198.51.100.1"}}); len(got) != 1 {
+		t.Fatalf("%v", got)
+	}
+	// Without a replacement, the old one is kept.
+	only := servers(entry("US-FREE#1", 0, 0, 3, 1, "192.0.2.2", "1", peerKey))
+	if got, err = Refresh(freeAccount, only, held[1:2]); err != nil || len(got) != 0 {
+		t.Fatalf("%v %v", got, err)
+	}
+	if _, err = Refresh(`{"Code":401}`, list, held); err == nil {
+		t.Fatal("accepted a signed out account")
+	}
+}
+
+func TestCountries(t *testing.T) {
+	list := servers(
+		entry("US-FREE#1", 0, 0, 3, 1, "192.0.2.2", "1", peerKey),
+		entry("JP-FREE#1", 0, 0, 5, 1, "192.0.2.1", "1", peerKey),
+		entry("US-FREE#2", 0, 0, 2, 1, "192.0.2.5", "1", peerKey),
+		entry("CH#1", 2, 0, 0.1, 1, "192.0.2.6", "1", peerKey),
+	)
+	codes, err := Countries(freeAccount, list)
+	if err != nil || !slices.Equal(codes, []string{"JP", "US"}) {
+		t.Fatalf("%v %v", codes, err)
+	}
+	held := []Held{{Name: "Proton US-FREE#2", IP: "192.0.2.5"}}
+	plan, err := Add(freeAccount, list, "US", held)
+	if err != nil || plan.Name != "Proton US-FREE#1" {
+		t.Fatalf("%v %v", plan.Name, err)
+	}
+	if _, err = Add(freeAccount, list, "CH", nil); err == nil {
+		t.Fatal("offered a server that is not in the plan")
+	}
+	if _, err = Add(freeAccount, list, "JP", []Held{{Name: "Proton JP-FREE#1", IP: "192.0.2.1"}}); err == nil {
+		t.Fatal("offered the same server again")
+	}
+}

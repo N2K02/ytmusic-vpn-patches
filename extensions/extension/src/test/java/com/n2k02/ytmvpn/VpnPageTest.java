@@ -51,6 +51,8 @@ public class VpnPageTest {
         state.vpns = list.all();
         state.protonServers = list.countProton();
         state.on = on;
+        state.signedIn = names.length > 0;
+        state.updated = "updated 5 h ago";
         state.status = TunnelPolicy.describe(on, names.length > 0, on, status);
         if (state.status.level == TunnelPolicy.Level.GOOD) {
             state.active = state.vpns.get(0);
@@ -104,15 +106,38 @@ public class VpnPageTest {
         page.show(state(true, "connected", "Proton JP-FREE#14", "Proton NL-FREE#235", "Proton US-FREE#74"));
         draw("connected");
         for (String text : new String[]{"Connected", "Check that I'm hidden", "Reconnect", "12 min", "12.3 MB",
-                "240 ms (good)", "JP-FREE#14 · In use · 240 ms", "Netherlands", "Find the fastest server", "Proton VPN"}) {
+                "240 ms (good)", "JP-FREE#14 · In use · 240 ms", "Netherlands", "Find the fastest server", "Add a country",
+                "Proton VPN", "Signed in. Servers updated 5 h ago"}) {
             assertTrue(text, shows(text));
         }
         assertFalse(shows("Sign in to Proton VPN"));
         assertFalse(shows("Restart app"));
 
-        for (String text : new String[]{"Check that I'm hidden", "Reconnect", "Find the fastest server",
+        for (String text : new String[]{"Check that I'm hidden", "Reconnect", "Find the fastest server", "Add a country",
                 "Proton VPN", "Netherlands", "Import WireGuard files"}) tap(text);
-        assertEquals("[checkAddress, reconnect, findFastest, manageProton, openServer, importFiles]", calls.toString());
+        assertEquals("[checkAddress, reconnect, findFastest, addCountry, manageProton, openServer, importFiles]", calls.toString());
+    }
+
+    @Test
+    public void marksTheFavourite() throws Exception {
+        VpnPage.State state = state(true, "connected", "Proton JP-FREE#14", "Proton NL-FREE#235");
+        page.show(state);
+        assertTrue(shows("Netherlands"));
+        state.favourite = state.vpns.get(1);
+        page.show(state);
+        draw("favourite");
+        assertTrue(shows("★ Netherlands"));
+    }
+
+    @Test
+    public void asksToSignInAgainWhenTheSessionEnded() {
+        VpnPage.State state = state(true, "connected", "Proton JP-FREE#14");
+        state.signedIn = false;
+        page.show(state);
+        assertTrue(shows("Sign in again to keep your servers up to date"));
+        assertFalse(shows("Add a country"));
+        // The VPN itself does not need the session.
+        assertTrue(shows("Connected"));
     }
 
     @Test

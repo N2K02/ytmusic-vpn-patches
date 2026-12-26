@@ -32,7 +32,7 @@ final class Ui {
     private static final int RIPPLE = 0x33FFFFFF;
 
     /** Icons on a 24 by 24 grid, drawn here because the package of the app resources can change. */
-    enum Icon {BACK, PERSON, SPEED, FILE, SHIELD, REFRESH, SERVER}
+    enum Icon {BACK, PERSON, SPEED, FILE, SHIELD, REFRESH, SERVER, ADD}
 
     private Ui() {
     }
@@ -203,6 +203,11 @@ final class Ui {
                 case REFRESH:
                     path.addArc(4, 4, 20, 20, -20, -300);
                     line(20, 4.5f, 19.6f, 9.4f, 14.8f, 9);
+                    break;
+                case ADD:
+                    path.addCircle(12, 12, 8.8f, Path.Direction.CW);
+                    line(12, 8, 12, 16);
+                    line(8, 12, 16, 12);
                     break;
                 case SERVER:
                     path.addRoundRect(3.5f, 4, 20.5f, 11, 2, 2, Path.Direction.CW);

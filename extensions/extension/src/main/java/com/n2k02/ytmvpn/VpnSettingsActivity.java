@@ -20,7 +20,11 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.function.Consumer;
 
 /** Opened from the VPN entry in the Morphe settings. */
 public final class VpnSettingsActivity extends Activity implements VpnPage.Actions {
@@ -34,11 +38,11 @@ public final class VpnSettingsActivity extends Activity implements VpnPage.Actio
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refresh = this::refresh;
     private VpnStore store;
+    private int revision = -1; // Of the list below.
     private VpnList list = new VpnList();
     private VpnPage page;
     private String progress; // Set while something runs in the background.
     private boolean resumed;
-    private VpnList.Vpn switchingTo; // Until it is known whether it works.
     private String measured; // The configuration whose response time was measured on this visit.
 
     @Override
@@ -53,7 +57,6 @@ public final class VpnSettingsActivity extends Activity implements VpnPage.Actio
     protected void onResume() {
         super.onResume();
         resumed = true;
-        if (progress == null) load();
         refresh();
     }
 
@@ -66,6 +69,7 @@ public final class VpnSettingsActivity extends Activity implements VpnPage.Actio
 
     private void load() {
         try {
+            revision = VpnStore.revision();
             list = store.load();
         } catch (Exception ex) {
             Log.e(VpnPatch.TAG, "Load failure", ex);
@@ -75,19 +79,20 @@ public final class VpnSettingsActivity extends Activity implements VpnPage.Actio
 
     private void refresh() {
         handler.removeCallbacks(refresh);
+        if (revision != VpnStore.revision()) load();
         boolean applied = VpnPatch.isApplied();
         VpnPage.State state = new VpnPage.State();
         state.on = store.isEnabled();
         state.needsRestart = state.on != applied;
         state.vpns = list.all();
+        state.favourite = list.favourite();
         state.protonServers = list.countProton();
+        state.signedIn = store.isSignedIn();
+        state.updated = ProtonSetup.describeUpdate(System.currentTimeMillis(), store.updated());
         state.progress = progress;
         state.status = TunnelPolicy.describe(
                 state.on, !state.vpns.isEmpty(), applied, applied ? VpnPatch.nativeStatus() : null);
-        if (applied) {
-            for (VpnList.Vpn vpn : state.vpns) if (isActive(vpn)) state.active = vpn;
-        }
-        if (switchingTo != null) finishSwitch(state);
+        if (applied) state.active = VpnPatch.active(list);
         if (state.status.level == TunnelPolicy.Level.GOOD) {
             state.details = VpnDetails.parse(VpnPatch.nativeDetails(),
                     state.active == null ? null : state.active.name, state.active == null ? 0 : state.active.speed);
@@ -99,36 +104,11 @@ public final class VpnSettingsActivity extends Activity implements VpnPage.Actio
         if (resumed) handler.postDelayed(refresh, REFRESH_MILLISECONDS);
     }
 
-    /** Only a server that works becomes the first choice, so that the app does not open with a dead one. */
-    private void finishSwitch(VpnPage.State state) {
-        if (state.status.level != TunnelPolicy.Level.GOOD || state.active == null) return;
-        VpnList.Vpn wanted = switchingTo;
-        switchingTo = null;
-        if (TunnelPolicy.switchFailed(wanted.config, state.active.config, state.status)) {
-            Log.i(VpnPatch.TAG, wanted.name + " did not work, using " + state.active.name);
-            list.setSpeed(wanted.config, VpnList.FAILED);
-            message(VpnDetails.place(wanted.name) + " did not respond. Back on "
-                    + VpnDetails.place(state.active.name) + ".");
-        }
-        list.prefer(state.active.config);
-        save();
-        state.vpns = list.all();
-        for (VpnList.Vpn vpn : state.vpns) if (vpn.config.equals(state.active.config)) state.active = vpn;
-    }
-
-    private static boolean isActive(VpnList.Vpn vpn) {
-        try {
-            return NativeTunnel.isActive(vpn.config);
-        } catch (LinkageError ex) {
-            return false;
-        }
-    }
-
     private void measure(VpnList.Vpn vpn) {
         measured = vpn.config;
         inBackground(() -> {
             int speed = test(vpn);
-            if (speed > 0) handler.post(() -> list.setSpeed(vpn.config, speed));
+            if (speed > 0) edit(saved -> saved.setSpeed(vpn.config, speed));
         });
     }
 
@@ -164,49 +144,110 @@ public final class VpnSettingsActivity extends Activity implements VpnPage.Actio
 
     @Override
     public void manageProton() {
+        String first = store.isSignedIn() ? "Update servers now" : "Sign in again";
         dialog().setTitle("Proton VPN")
-                .setItems(new String[]{"Get new servers (sign in again)", "Remove Proton VPN"}, (dialog, which) -> {
-                    if (which == 0) signIn();
-                    else confirmRemoveProton();
+                .setItems(new String[]{first, "Sign out and remove"}, (dialog, which) -> {
+                    if (which == 1) confirmRemoveProton();
+                    else if (store.isSignedIn()) updateServers();
+                    else signIn();
                 })
                 .show();
     }
 
     private void confirmRemoveProton() {
-        dialog().setTitle("Remove Proton VPN?")
+        dialog().setTitle("Sign out of Proton VPN?")
                 .setMessage("Its servers are removed from this app. You have to sign in to use them again.")
                 .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton("Remove", (dialog, which) -> {
-                    list.removeProton();
-                    save();
-                    refresh();
+                .setPositiveButton("Sign out", (dialog, which) -> {
+                    update(VpnList::removeProton);
+                    inBackground(() -> {
+                        try {
+                            ProtonUpdater.signOut(store);
+                        } catch (Exception ex) {
+                            Log.e(VpnPatch.TAG, "Sign out failure", ex);
+                        }
+                        handler.post(this::refresh);
+                    });
                 })
+                .show();
+    }
+
+    /** Runs something that asks Proton, and shows the result or why it failed. */
+    private void askProton(String step, Callable<Runnable> work) {
+        if (progress != null) return;
+        progress = step;
+        refresh();
+        inBackground(() -> {
+            Runnable next;
+            try {
+                next = work.call();
+            } catch (ProtonAccount.SignedOutException ex) {
+                next = () -> message("Proton ended the session. Sign in again.");
+            } catch (ProtonSetup.SetupException ex) {
+                next = () -> message("Proton answered: " + ex.getMessage());
+            } catch (Exception | LinkageError ex) {
+                Log.e(VpnPatch.TAG, "Proton failure", ex);
+                next = () -> message("Could not reach Proton. Check your connection.");
+            }
+            Runnable result = next;
+            handler.post(() -> {
+                progress = null;
+                refresh();
+                if (!gone()) result.run();
+            });
+        });
+    }
+
+    private void updateServers() {
+        askProton("Updating the servers…", () -> {
+            String result = ProtonUpdater.update(store);
+            return () -> message(result);
+        });
+    }
+
+    @Override
+    public void addCountry() {
+        askProton("Looking for countries…", () -> {
+            List<String> codes = ProtonUpdater.countries(store);
+            return () -> chooseCountry(codes);
+        });
+    }
+
+    private void chooseCountry(List<String> codes) {
+        String[] names = new String[codes.size()];
+        for (int i = 0; i < names.length; i++) {
+            String country = VpnDetails.countryOfCode(codes.get(i));
+            names[i] = VpnDetails.flagOfCode(codes.get(i)) + "  " + (country == null ? codes.get(i) : country);
+        }
+        dialog().setTitle("Add a country")
+                .setItems(names, (dialog, which) -> askProton("Adding a server…", () -> {
+                    VpnList.Vpn added = ProtonUpdater.add(store, codes.get(which));
+                    return () -> use(added);
+                }))
                 .show();
     }
 
     @Override
     public void reconnect() {
-        for (VpnList.Vpn vpn : list.all()) {
-            if (isActive(vpn)) {
-                use(vpn);
-                return;
-            }
-        }
+        VpnList.Vpn active = VpnPatch.active(list);
+        if (active != null) use(active);
     }
 
     @Override
     public void openServer(VpnList.Vpn vpn) {
         if (progress != null) return;
-        boolean active = VpnPatch.isApplied() && isActive(vpn);
-        String country = VpnDetails.country(vpn.name);
-        dialog().setTitle(country == null ? vpn.name : country)
-                .setItems(new String[]{active ? "Reconnect" : "Use this server", "Remove"}, (dialog, which) -> {
+        VpnList.Vpn active = VpnPatch.isApplied() ? VpnPatch.active(list) : null;
+        boolean favourite = list.isFavourite(vpn);
+        dialog().setTitle(VpnDetails.place(vpn.name))
+                .setItems(new String[]{active == vpn ? "Reconnect" : "Use this server",
+                        favourite ? "Remove from favourite" : "★ Make favourite", "Remove"}, (dialog, which) -> {
                     if (which == 0) {
                         use(vpn);
+                    } else if (which == 1) {
+                        update(saved -> saved.setFavourite(favourite ? null : vpn.config));
+                        if (!favourite) message("The app now always starts with " + VpnDetails.place(vpn.name));
                     } else {
-                        list.remove(vpn.config);
-                        save();
-                        refresh();
+                        update(saved -> saved.remove(vpn.config));
                     }
                 })
                 .show();
@@ -215,23 +256,14 @@ public final class VpnSettingsActivity extends Activity implements VpnPage.Actio
     /** Switches at once if the VPN is running, or else turns it on. */
     private void use(VpnList.Vpn vpn) {
         measured = null;
-        boolean switched = false;
-        try {
-            switched = VpnPatch.isApplied() && store.isEnabled() && NativeTunnel.use(vpn.config);
-            if (switched) Log.i(VpnPatch.TAG, "Switching to " + vpn.name);
-        } catch (LinkageError ex) {
-            Log.e(VpnPatch.TAG, "Switch failure", ex);
-        }
-        if (switched) {
-            switchingTo = vpn;
+        if (store.isEnabled() && VpnSwitch.start(this, vpn)) {
             refresh();
             return;
         }
-        list.prefer(vpn.config);
-        if (!save()) return;
+        if (!update(saved -> saved.prefer(vpn.config))) return;
         store.setEnabled(true);
         refresh();
-        dialog().setMessage("Restart YouTube Music to use " + vpn.name + "?")
+        dialog().setMessage("Restart YouTube Music to use " + VpnDetails.place(vpn.name) + "?")
                 .setNegativeButton("Later", null)
                 .setPositiveButton("Restart", (dialog, which) -> restart())
                 .show();
@@ -286,36 +318,38 @@ public final class VpnSettingsActivity extends Activity implements VpnPage.Actio
         progress = "Testing the servers…";
         refresh();
         inBackground(() -> {
+            Map<String, Integer> speeds = new HashMap<>();
             for (int i = 0; i < vpns.size(); i++) {
                 VpnList.Vpn vpn = vpns.get(i);
-                String step = "Testing " + vpn.name + " (" + (i + 1) + " of " + vpns.size() + ")…";
+                String step = "Testing " + VpnDetails.place(vpn.name) + " (" + (i + 1) + " of " + vpns.size() + ")…";
                 handler.post(() -> {
                     progress = step;
                     if (resumed) refresh();
                 });
-                int speed = test(vpn);
-                handler.post(() -> list.setSpeed(vpn.config, speed));
+                speeds.put(vpn.config, test(vpn));
             }
+            edit(saved -> {
+                for (Map.Entry<String, Integer> speed : speeds.entrySet()) saved.setSpeed(speed.getKey(), speed.getValue());
+                saved.finishTest();
+            });
             handler.post(this::finishTest);
         });
     }
 
     private void finishTest() {
         progress = null;
-        if (!list.hasWorking()) {
-            // Most likely the phone is offline, so the order is kept.
-            save();
-            refresh();
+        refresh();
+        VpnList.Vpn fastest = list.fastest();
+        if (fastest == null) {
+            // Most likely the phone is offline.
             message("No server responded. Check your connection.");
             return;
         }
-        list.sortBest();
-        save();
-        refresh();
         if (gone()) return;
-        VpnList.Vpn best = list.all().get(0);
-        message(VpnDetails.place(best.name) + " is the fastest (" + best.speed + " ms)");
-        if (VpnPatch.isApplied() && isActive(best)) return;
+        VpnList.Vpn best = list.bestChoice();
+        message(VpnDetails.place(fastest.name) + " is the fastest (" + fastest.speed + " ms)"
+                + (best == fastest ? "" : ". Your favourite stays in use."));
+        if (VpnPatch.isApplied() && VpnPatch.active(list) == best) return;
         use(best);
     }
 
@@ -349,8 +383,8 @@ public final class VpnSettingsActivity extends Activity implements VpnPage.Actio
                 String config = read(file);
                 String reason = NativeTunnel.validate(config);
                 if (reason.isEmpty()) {
-                    list.add(name, config);
-                    imported++;
+                    if (edit(saved -> saved.add(name, config))) imported++;
+                    else problem = name + ": could not be saved";
                 } else {
                     problem = name + ": " + reason;
                 }
@@ -359,7 +393,6 @@ public final class VpnSettingsActivity extends Activity implements VpnPage.Actio
                 problem = name + ": could not be read";
             }
         }
-        if (imported > 0) save();
         refresh();
         if (problem != null) message("Not imported. " + problem);
         else if (imported > 0) findFastest();
@@ -375,16 +408,22 @@ public final class VpnSettingsActivity extends Activity implements VpnPage.Actio
         return "VPN";
     }
 
-    private boolean save() {
+    /** Can be called in the background. The page shows the change when it refreshes. */
+    private boolean edit(Consumer<VpnList> change) {
         try {
-            store.save(list);
-            VpnPatch.update(list);
+            VpnPatch.update(store.edit(change));
             return true;
         } catch (Exception ex) {
             Log.e(VpnPatch.TAG, "Save failure", ex);
-            message("Could not save the VPNs");
             return false;
         }
+    }
+
+    private boolean update(Consumer<VpnList> change) {
+        boolean saved = edit(change);
+        if (!saved) message("Could not save the VPNs");
+        refresh();
+        return saved;
     }
 
     private String read(Uri uri) throws IOException {

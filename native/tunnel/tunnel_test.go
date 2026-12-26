@@ -692,3 +692,22 @@ func TestOpensQuicklyWithADistantServer(t *testing.T) {
 		t.Fatalf("first %v, second %v", first, second)
 	}
 }
+
+func TestTriesOtherPortsOfProton(t *testing.T) {
+	proton := parse(t, sample(t)) // Has the address that Proton uses.
+	var ports []string
+	for attempt := range handshakeAttempts {
+		_, port, _ := net.SplitHostPort(proton.endpointFor(attempt, proton.peers[0].endpoint))
+		ports = append(ports, port)
+	}
+	if got := strings.Join(ports, " "); got != "51820 443 51820 1224" {
+		t.Fatal(got)
+	}
+	if proton.endpointFor(1, "192.0.2.1:1234") != "192.0.2.1:1234" {
+		t.Fatal("changed a port that was chosen on purpose")
+	}
+	other := parse(t, strings.Replace(sample(t), "10.2.0.2/32", "10.5.0.2/32", 1))
+	if other.endpointFor(1, "192.0.2.1:51820") != "192.0.2.1:51820" {
+		t.Fatal("changed the port of another provider")
+	}
+}

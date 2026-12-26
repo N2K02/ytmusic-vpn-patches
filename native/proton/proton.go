@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 
@@ -22,6 +23,7 @@ const (
 	// Count is how many servers are set up, so that there is another one when the first is down.
 	Count      = 3
 	deviceName = "YouTube Music"
+	prefix     = "Proton " // Of the names in the app.
 
 	featureSecureCore = 1
 	featureTor        = 2
@@ -58,9 +60,39 @@ type logical struct {
 	Servers  []server
 }
 
-// Prepare picks the best servers that the plan of the account includes.
+// Held is a server that the app already uses.
+type Held struct {
+	Name   string // As in Plan.
+	IP     string
+	Failed bool // Whether it did not respond when it was tested.
+}
+
+// Replacement is a new server for one that cannot be used any more.
+type Replacement struct {
+	Old string // The name of the replaced one.
+	Plan
+}
+
+// candidate is a server that the plan of the account includes and that is up.
+type candidate struct {
+	name string
+	ip   netip.Addr
+	server
+}
+
+// country is the code that the names start with, such as in "NL-FREE#1".
+func (c candidate) country() string { return country(c.name) }
+
+func country(name string) string {
+	if len(name) < 2 {
+		return ""
+	}
+	return name[:2]
+}
+
+// candidates returns the best servers first.
 // account is the answer of vpn/v2, and logicals the answer of vpn/v1/logicals.
-func Prepare(account, logicals string) ([]Plan, error) {
+func candidates(account, logicals string) ([]candidate, error) {
 	var user struct{ VPN *struct{ MaxTier int } }
 	if err := json.Unmarshal([]byte(account), &user); err != nil || user.VPN == nil {
 		return nil, errors.New("unexpected account information")
@@ -73,34 +105,131 @@ func Prepare(account, logicals string) ([]Plan, error) {
 	sort.SliceStable(list.LogicalServers, func(i, j int) bool {
 		return list.LogicalServers[i].Score < list.LogicalServers[j].Score
 	})
-
-	var plans []Plan
-	used := map[string]bool{}
+	var found []candidate
 	for _, l := range list.LogicalServers {
-		if len(plans) == Count {
-			break
-		}
 		if l.Tier > user.VPN.MaxTier || l.Status.off || l.Features&(featureSecureCore|featureTor) != 0 {
 			continue
 		}
 		for _, s := range l.Servers {
 			ip, err := netip.ParseAddr(s.EntryIP)
-			if err != nil || s.Status.off || used[s.EntryIP] || s.X25519PublicKey == "" {
+			if err != nil || s.Status.off || s.X25519PublicKey == "" {
 				continue
 			}
-			plan, err := prepare(ascii(l.Name), ip, s)
-			if err != nil {
-				continue
-			}
-			used[s.EntryIP] = true
-			plans = append(plans, plan)
+			found = append(found, candidate{ascii(l.Name), ip, s})
+		}
+	}
+	if len(found) == 0 {
+		return nil, errors.New("no server is available for this account")
+	}
+	return found, nil
+}
+
+// picker never picks a machine or a name twice.
+type picker struct {
+	candidates []candidate
+	used       map[string]bool
+}
+
+func newPicker(found []candidate, held []Held) *picker {
+	p := &picker{found, map[string]bool{}}
+	for _, h := range held {
+		p.used[h.Name], p.used[h.IP] = true, true
+	}
+	return p
+}
+
+// pick returns a key for the best server that fits.
+func (p *picker) pick(fits func(candidate) bool) (Plan, bool) {
+	for _, c := range p.candidates {
+		if p.used[prefix+c.name] || p.used[c.ip.String()] || !fits(c) {
+			continue
+		}
+		plan, err := prepare(c.name, c.ip, c.server)
+		if err != nil {
+			continue
+		}
+		p.used[prefix+c.name], p.used[c.ip.String()] = true, true
+		return plan, true
+	}
+	return Plan{}, false
+}
+
+// Prepare picks the first servers of a new user.
+func Prepare(account, logicals string) ([]Plan, error) {
+	found, err := candidates(account, logicals)
+	if err != nil {
+		return nil, err
+	}
+	var plans []Plan
+	p := newPicker(found, nil)
+	for len(plans) < Count {
+		plan, ok := p.pick(func(candidate) bool { return true })
+		if !ok {
 			break
 		}
+		plans = append(plans, plan)
 	}
 	if len(plans) == 0 {
 		return nil, errors.New("no server is available for this account")
 	}
 	return plans, nil
+}
+
+// Refresh finds replacements for the servers that Proton removed or turned off, that the account
+// may not use any more, or that did not respond. They are in the same country if possible.
+// Servers that still work are left alone, so usually there is nothing to replace.
+func Refresh(account, logicals string, held []Held) ([]Replacement, error) {
+	found, err := candidates(account, logicals)
+	if err != nil {
+		return nil, err
+	}
+	available := map[string]bool{}
+	for _, c := range found {
+		available[prefix+c.name+" "+c.ip.String()] = true
+	}
+	var replacements []Replacement
+	p := newPicker(found, held)
+	for _, h := range held {
+		if !h.Failed && available[h.Name+" "+h.IP] {
+			continue
+		}
+		wanted := country(strings.TrimPrefix(h.Name, prefix))
+		plan, ok := p.pick(func(c candidate) bool { return c.country() == wanted })
+		if !ok {
+			plan, ok = p.pick(func(candidate) bool { return true })
+		}
+		if ok {
+			replacements = append(replacements, Replacement{h.Name, plan})
+		}
+	}
+	return replacements, nil
+}
+
+// Add picks the best server in a country.
+func Add(account, logicals, code string, held []Held) (Plan, error) {
+	found, err := candidates(account, logicals)
+	if err != nil {
+		return Plan{}, err
+	}
+	plan, ok := newPicker(found, held).pick(func(c candidate) bool { return c.country() == code })
+	if !ok {
+		return Plan{}, errors.New("no other server is available there")
+	}
+	return plan, nil
+}
+
+// Countries returns the codes of the countries that the account can use, sorted.
+func Countries(account, logicals string) ([]string, error) {
+	found, err := candidates(account, logicals)
+	if err != nil {
+		return nil, err
+	}
+	var codes []string
+	for _, c := range found {
+		codes = append(codes, c.country())
+	}
+	slices.Sort(codes)
+	return slices.Compact(codes), nil
 }
 
 func prepare(name string, ip netip.Addr, s server) (Plan, error) {
@@ -134,7 +263,7 @@ func prepare(name string, ip netip.Addr, s server) (Plan, error) {
 	if _, err = tunnel.Parse(config); err != nil {
 		return Plan{}, err
 	}
-	return Plan{Name: "Proton " + name, Body: string(body), Config: config}, nil
+	return Plan{Name: prefix + name, Body: string(body), Config: config}, nil
 }
 
 // newKey returns the Ed25519 public key that Proton registers, and the WireGuard private key that

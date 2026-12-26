@@ -98,6 +98,7 @@ public final class VpnPatch {
         if (enabled && mainProcess) {
             try {
                 port = NativeTunnel.start(store.load().configs(), USER, PASSWORD);
+                if (port > 0) ProtonUpdater.watch(context);
             } catch (Exception | LinkageError ex) {
                 Log.e(TAG, "Could not start the tunnel", ex);
             }
@@ -125,6 +126,16 @@ public final class VpnPatch {
             Log.e(TAG, "Update failure", ex);
             return false;
         }
+    }
+
+    /** @return The VPN in use, or null. */
+    static VpnList.Vpn active(VpnList list) {
+        try {
+            for (VpnList.Vpn vpn : list.all()) if (NativeTunnel.isActive(vpn.config)) return vpn;
+        } catch (LinkageError ex) {
+            Log.e(TAG, "The engine is missing", ex);
+        }
+        return null;
     }
 
     static String nativeStatus() {

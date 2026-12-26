@@ -122,20 +122,70 @@ func goIsActive(text *C.char) C.int {
 	return 0
 }
 
-// goProton returns records of a name, the body of the request that registers the key, and the
-// configuration. It returns "error: reason" on failure.
+// goProton prepares servers of a Proton account. what is one of
+//   - "setup": the first servers of a new user
+//   - "refresh": replacements for held servers that cannot be used any more, possibly none
+//   - "countries": only returns the codes of the available countries, separated by spaces
+//   - a country code: one more server in that country
+//
+// held has records of a name, a configuration, and 1 if the server did not respond.
+// The answer has records of a name, the body of the request that registers the key, the
+// configuration, and the name of the server that is replaced. On failure it is "error: reason".
 //
 //export goProton
-func goProton(account, logicals *C.char) *C.char {
-	plans, err := proton.Prepare(C.GoString(account), C.GoString(logicals))
+func goProton(account, logicals, what, held *C.char) *C.char {
+	text, err := prepare(C.GoString(account), C.GoString(logicals), C.GoString(what), C.GoString(held))
 	if err != nil {
 		return C.CString("error: " + err.Error())
 	}
+	return C.CString(text)
+}
+
+func prepare(account, logicals, what, held string) (string, error) {
+	var plans []proton.Replacement
+	switch what {
+	case "countries":
+		codes, err := proton.Countries(account, logicals)
+		return strings.Join(codes, " "), err
+	case "setup":
+		found, err := proton.Prepare(account, logicals)
+		if err != nil {
+			return "", err
+		}
+		for _, plan := range found {
+			plans = append(plans, proton.Replacement{Plan: plan})
+		}
+	case "refresh":
+		found, err := proton.Refresh(account, logicals, parseHeld(held))
+		if err != nil {
+			return "", err
+		}
+		plans = found
+	default:
+		plan, err := proton.Add(account, logicals, what, parseHeld(held))
+		if err != nil {
+			return "", err
+		}
+		plans = append(plans, proton.Replacement{Plan: plan})
+	}
 	var text strings.Builder
 	for _, plan := range plans {
-		text.WriteString(plan.Name + field + plan.Body + field + plan.Config + separator)
+		text.WriteString(strings.Join([]string{plan.Name, plan.Body, plan.Config, plan.Old}, field) + separator)
 	}
-	return C.CString(text.String())
+	return text.String(), nil
+}
+
+func parseHeld(text string) (held []proton.Held) {
+	for _, record := range strings.Split(text, separator) {
+		fields := strings.Split(record, field)
+		if len(fields) != 3 {
+			continue
+		}
+		if config, err := tunnel.Parse(fields[1]); err == nil {
+			held = append(held, proton.Held{Name: fields[0], IP: config.Server(), Failed: fields[2] == "1"})
+		}
+	}
+	return
 }
 
 // goAddress returns the address and country that websites see through the VPN, separated by a

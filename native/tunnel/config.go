@@ -8,11 +8,15 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 )
 
 const defaultMTU = 1280 // The IPv6 minimum, which works on every mobile network.
+
+// protonAddress is the same in every configuration of Proton.
+var protonAddress = netip.MustParseAddr("10.2.0.2")
 
 // defaultDNS is only ever queried through the tunnel.
 var defaultDNS = netip.MustParseAddr("1.1.1.1")
@@ -155,6 +159,24 @@ func Parse(text string) (*Config, error) {
 		c.dns = []netip.Addr{defaultDNS}
 	}
 	return c, nil
+}
+
+// Server is the host or address of the server, without the port.
+func (c *Config) Server() string {
+	host, _, _ := net.SplitHostPort(c.peers[0].endpoint)
+	return host
+}
+
+// Some networks block the usual WireGuard port. Proton answers on these too.
+var protonPorts = []string{"51820", "443", "51820", "1224"}
+
+// endpointFor returns the endpoint for an attempt to connect.
+func (c *Config) endpointFor(attempt int, endpoint string) string {
+	host, port, err := net.SplitHostPort(endpoint)
+	if err != nil || port != protonPorts[0] || !slices.Contains(c.addresses, protonAddress) {
+		return endpoint
+	}
+	return net.JoinHostPort(host, protonPorts[attempt%len(protonPorts)])
 }
 
 // same tells if both use the same key with the same server. One key can be used with several.

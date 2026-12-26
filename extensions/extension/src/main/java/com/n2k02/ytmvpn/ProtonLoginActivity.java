@@ -23,7 +23,8 @@ import android.widget.Toast;
 import java.util.List;
 
 /**
- * Shows the sign-in page of Proton. After the user signed in, the VPN is set up and turned on.
+ * Shows the sign-in page of Proton. After the user signed in, the VPN is set up and turned on, and the
+ * session is kept to update the servers.
  * No code is added to the page, and what is typed there is not read.
  */
 public final class ProtonLoginActivity extends Activity {
@@ -49,7 +50,7 @@ public final class ProtonLoginActivity extends Activity {
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         int space = Math.round(16 * getResources().getDisplayMetrics().density);
 
-        status = Ui.text(this, "Sign in to Proton. The VPN then sets itself up.", 14, Ui.TEXT_SECONDARY, false);
+        status = Ui.text(this, "Sign in to Proton. The VPN sets itself up, and this app stays signed in to keep your servers up to date.", 14, Ui.TEXT_SECONDARY, false);
         status.setPadding(space, 0, space, space);
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
@@ -106,16 +107,20 @@ public final class ProtonLoginActivity extends Activity {
         busy = true;
         new Thread(() -> {
             try {
-                List<VpnList.Vpn> created = ProtonSetup.run((path, body) -> {
-                    if (closed) throw new java.io.IOException("The page was closed");
-                    if (body != null) handler.post(() -> status.setText("Signed in. Setting up the VPN…"));
-                    return session.request(path, body,
-                            CookieManager.getInstance().getCookie(session.api + path), userAgent);
-                }, NativeTunnel::proton);
-                handler.post(() -> {
-                    if (created != null) finishSetup(session, created);
-                    else tryAgain(session, null);
-                });
+                // The cookies of this path include all the others.
+                ProtonAccount account = new ProtonAccount(session, userAgent,
+                        CookieManager.getInstance().getCookie(session.api + "auth/refresh"), ProtonAccount.HTTP);
+                int code = account.requestOnce("vpn/v2", null).code;
+                // A page that is not signed in has a session too, which may not see the account.
+                if (code == 401 || code == 403) {
+                    handler.post(() -> tryAgain(session, null));
+                    return;
+                }
+                if (closed) return;
+                handler.post(() -> status.setText("Signed in. Setting up the VPN…"));
+                List<ProtonSetup.Server> servers =
+                        new ProtonSetup(account, NativeTunnel::proton).setUp(new VpnStore(this).load());
+                handler.post(() -> finishSetup(session, account, servers));
             } catch (ProtonSetup.SetupException ex) {
                 // Asking again does not change the answer.
                 Log.e(VpnPatch.TAG, "Proton setup refused: " + ex.getMessage());
@@ -142,26 +147,26 @@ public final class ProtonLoginActivity extends Activity {
         handler.postDelayed(() -> attempt(session), RETRY_MILLISECONDS);
     }
 
-    private void finishSetup(ProtonSession session, List<VpnList.Vpn> created) {
+    private void finishSetup(ProtonSession session, ProtonAccount account, List<ProtonSetup.Server> servers) {
         if (closed) return;
         VpnStore store = new VpnStore(this);
-        boolean running;
+        boolean running = VpnPatch.isApplied();
         try {
-            VpnList list = store.load();
-            list.setProton(created);
-            store.save(list);
-            running = VpnPatch.update(list) && store.isEnabled() && NativeTunnel.use(created.get(0).config);
-        } catch (Exception | LinkageError ex) {
+            ProtonUpdater.apply(store, servers);
+            store.saveAccount(account);
+            store.setUpdated(System.currentTimeMillis());
+        } catch (Exception ex) {
             Log.e(VpnPatch.TAG, "Save failure", ex);
             busy = false;
             attempts = MAX_ATTEMPTS;
             status.setText("The VPN could not be saved");
             return;
         }
+        if (!account.canStaySignedIn()) Log.w(VpnPatch.TAG, "Proton gave no way to renew the session");
         store.setEnabled(true);
-        forget(session);
+        clearBrowser(session);
         if (running) {
-            Toast.makeText(this, "New Proton servers are ready", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Signed in to Proton VPN", Toast.LENGTH_LONG).show();
             finish();
             return;
         }
@@ -169,8 +174,10 @@ public final class ProtonLoginActivity extends Activity {
         VpnPatch.restart(this);
     }
 
-    /** Signs this app out again. The VPN keeps working, as it has keys of its own. */
-    private void forget(ProtonSession session) {
+    /** The session is only kept encrypted, and not in the browser of the app as well. */
+    private void clearBrowser(ProtonSession session) {
+        web.stopLoading();
+        web.loadUrl("about:blank"); // The page must not renew the session, which works only once.
         String origin = session.api.substring(0, session.api.length() - "/api/".length());
         CookieManager cookies = CookieManager.getInstance();
         String host = origin.substring("https://".length());

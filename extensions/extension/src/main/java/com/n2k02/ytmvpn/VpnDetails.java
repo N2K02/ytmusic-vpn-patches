@@ -34,7 +34,10 @@ final class VpnDetails {
     /** @return The flag of a Proton server as an emoji, or null if the country is not known. */
     static String flag(String name) {
         if (country(name) == null) return null;
-        String code = name.substring("Proton ".length(), "Proton ".length() + 2);
+        return flagOfCode(name.substring("Proton ".length(), "Proton ".length() + 2));
+    }
+
+    static String flagOfCode(String code) {
         if ("UK".equals(code)) code = "GB";
         StringBuilder flag = new StringBuilder();
         for (char letter : code.toCharArray()) flag.appendCodePoint(0x1F1E6 + letter - 'A');

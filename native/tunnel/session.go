@@ -50,8 +50,8 @@ type lookup struct {
 // establish returns as soon as the server answered, while the first check still runs.
 // The session lives until it is closed or life ends.
 func establish(ctx, life context.Context, config *Config, probe string) (*session, error) {
-	for range handshakeAttempts {
-		s, err := open(ctx, life, config)
+	for attempt := range handshakeAttempts {
+		s, err := open(ctx, life, config, attempt)
 		if err != nil {
 			return nil, err
 		}
@@ -72,9 +72,9 @@ func establish(ctx, life context.Context, config *Config, probe string) (*sessio
 }
 
 // open starts a WireGuard device.
-func open(ctx, life context.Context, config *Config) (*session, error) {
+func open(ctx, life context.Context, config *Config, attempt int) (*session, error) {
 	settings, err := config.uapi(func(endpoint string) (string, error) {
-		return resolveEndpoint(ctx, endpoint)
+		return resolveEndpoint(ctx, config.endpointFor(attempt, endpoint))
 	})
 	if err != nil {
 		return nil, err

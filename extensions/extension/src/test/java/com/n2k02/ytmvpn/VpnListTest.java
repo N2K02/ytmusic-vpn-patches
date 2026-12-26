@@ -2,6 +2,7 @@ package com.n2k02.ytmvpn;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -69,7 +70,7 @@ public class VpnListTest {
         list.setSpeed("config failed", VpnList.FAILED);
         list.setSpeed("config slow", 300);
         list.setSpeed("config fast", 20);
-        list.sortBest();
+        list.finishTest();
         assertEquals("fast slow untested failed", names(list));
         assertTrue(list.hasWorking());
         assertFalse(list("a").hasWorking());
@@ -89,13 +90,62 @@ public class VpnListTest {
     }
 
     @Test
-    public void newProtonServersReplaceTheOldOnes() {
+    public void theFavouriteStaysFirst() {
+        VpnList list = list("a", "b", "c");
+        list.setFavourite("config b");
+        assertEquals("b a c", names(list));
+        list.prefer("config c");
+        assertEquals("b c a", names(list));
+        list.setSpeed("config b", 300);
+        list.setSpeed("config a", 20);
+        list.finishTest();
+        assertEquals("b a c", names(list));
+        assertEquals("a", list.fastest().name);
+        assertEquals("b", list.bestChoice().name);
+        list = VpnList.parse(list.serialize());
+        assertEquals("b", list.favourite().name);
+
+        // It is only skipped while it does not work.
+        list.setSpeed("config b", VpnList.FAILED);
+        assertEquals("a", list.bestChoice().name);
+        list.setFavourite(null);
+        assertNull(list.favourite());
+        list.setFavourite("config a");
+        list.remove("config a");
+        assertNull(list.favourite());
+    }
+
+    @Test
+    public void readsTheFormatWithoutFavourites() {
+        VpnList list = VpnList.parse("a\u001f42\u001fconfig a\u001eb\u001f0\u001fconfig b\u001e");
+        assertEquals("a b", names(list));
+        assertNull(list.favourite());
+    }
+
+    @Test
+    public void replacementsTakeOverThePlace() {
         VpnList list = list("Home", "Proton US-FREE#1", "Proton JP-FREE#1");
-        list.setProton(java.util.Arrays.asList(
-                new VpnList.Vpn("Proton NL-FREE#2", "new nl", VpnList.NOT_TESTED),
-                new VpnList.Vpn("Proton JP-FREE#1", "new jp", VpnList.NOT_TESTED)));
-        assertEquals("Proton NL-FREE#2 Proton JP-FREE#1 Home", names(list));
-        assertEquals("new nl\u001enew jp\u001econfig Home", list.configs());
+        list.setFavourite("config Proton US-FREE#1");
+        list.replace("Proton US-FREE#1", new VpnList.Vpn("Proton US-FREE#2", "new", VpnList.NOT_TESTED));
+        list.replace("missing", new VpnList.Vpn("x", "x", 0));
+        assertEquals("Proton US-FREE#2 Home Proton JP-FREE#1", names(list));
+        assertEquals("Proton US-FREE#2", list.favourite().name);
+        list.setSpeed("new", VpnList.FAILED);
+        assertEquals("Proton US-FREE#2\u001fnew\u001f1\u001eProton JP-FREE#1\u001fconfig Proton JP-FREE#1\u001f0\u001e",
+                list.held());
+        list.addProton(java.util.Collections.singletonList(new VpnList.Vpn("Proton NL-FREE#1", "nl", 0)));
+        assertEquals("Proton US-FREE#2 Proton NL-FREE#1 Home Proton JP-FREE#1", names(list));
+    }
+
+    @Test
+    public void aTestWithoutConnectionSaysNothing() {
+        VpnList list = list("a", "b");
+        list.setSpeed("config a", VpnList.FAILED);
+        list.setSpeed("config b", VpnList.FAILED);
+        list.finishTest();
+        assertEquals("a b", names(list));
+        assertEquals(VpnList.NOT_TESTED, list.all().get(0).speed);
+        assertNull(list.bestChoice());
     }
 
     @Test

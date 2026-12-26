@@ -29,9 +29,12 @@ final class NativeTunnel {
     /**
      * @param account  The answer of Proton's vpn/v2.
      * @param logicals The answer of Proton's vpn/v1/logicals.
-     * @return Records of a name, a request body and a configuration, or "error: reason".
+     * @param what     "setup", "refresh", "countries", or the code of a country to add a server in.
+     * @param held     {@link VpnList#held()}
+     * @return Records of a name, a request body, a configuration and the name of the replaced server.
+     * For "countries", codes separated by spaces. On failure "error: reason".
      */
-    static native String proton(String account, String logicals);
+    static native String proton(String account, String logicals, String what, String held);
 
     /** @return What {@link VpnDetails#parse} reads, or an empty string without a connection. */
     static native String details();
