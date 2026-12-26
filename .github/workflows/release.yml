@@ -35,7 +35,7 @@ jobs:
         run: npm install
 
       - name: Setup Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           go-version-file: native/go.mod
           cache-dependency-path: native/go.sum
