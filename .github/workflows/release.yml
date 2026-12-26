@@ -47,8 +47,8 @@ jobs:
       - name: Build the WireGuard engine
         run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" native/build-android.sh
 
-      - name: Test the extension
-        run: ./gradlew :extensions:extension:testDebugUnitTest --no-daemon
+      - name: Test the extension and the patch
+        run: ./gradlew :extensions:extension:testDebugUnitTest :patches:test --no-daemon
 
       # Semantic release runs its own Gradle build command.
       # Only dev and main branch will generate a release as specified by .releaserc

@@ -1,0 +1,44 @@
+package com.n2k02.patches.ytmvpn
+
+import app.morphe.patcher.patch.readXml
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+/** Reads the declaration with the XML reader that Morphe uses for it. */
+class MorpheSettingsTest {
+    private fun screens(text: String) = readXml(text.byteInputStream()).use { xml ->
+        assertEquals("morphe-add-on-preferences", xml.root.tag)
+        xml.root.children.map { screen ->
+            assertEquals("screen", screen.tag)
+            val preference = screen.children.single()
+            Triple(
+                preference.attribute("android:key"),
+                screen.attribute("key") ?: screen.attribute("after"),
+                preference.children.singleOrNull()?.attribute("android:action")
+            )
+        }
+    }
+
+    private val entry = Triple(PREFERENCE_KEY, null, SETTINGS_ACTION)
+
+    @Test
+    fun `adds the entry to the main page`() {
+        assertEquals(listOf(entry), screens(declareMorpheEntry(null)))
+    }
+
+    @Test
+    fun `keeps the entries of other add-ons`() {
+        val other = """
+            <morphe-add-on-preferences>
+                <screen after="morphe_x"><Preference xmlns:android="http://schemas.android.com/apk/res/android" android:key="other" /></screen>
+            </morphe-add-on-preferences>
+        """.trimIndent()
+        assertEquals(listOf(Triple("other", "morphe_x", null), entry), screens(declareMorpheEntry(other)))
+    }
+
+    @Test
+    fun `does not damage an unknown file`() {
+        assertFailsWith<IllegalArgumentException> { declareMorpheEntry("<other />") }
+    }
+}

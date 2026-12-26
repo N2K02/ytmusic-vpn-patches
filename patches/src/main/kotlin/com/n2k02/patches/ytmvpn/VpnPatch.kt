@@ -12,7 +12,10 @@ import app.morphe.patcher.patch.resourceXml
 
 private const val EXTENSION_CLASS = "Lcom/n2k02/ytmvpn/VpnPatch;"
 private const val SETTINGS_ACTIVITY = "com.n2k02.ytmvpn.VpnSettingsActivity"
-private const val SETTINGS_ACTION = "com.n2k02.ytmvpn.SETTINGS"
+internal const val SETTINGS_ACTION = "com.n2k02.ytmvpn.SETTINGS"
+internal const val PREFERENCE_KEY = "n2k02_vpn"
+internal const val PREFERENCE_TITLE = "VPN"
+internal const val PREFERENCE_SUMMARY = "WireGuard, for this app only"
 private const val LIBRARY = "libn2k02vpn.so"
 private val SUPPORTED_ABIS = setOf("arm64-v8a", "armeabi-v7a", "x86_64")
 
@@ -34,7 +37,7 @@ private val YOUTUBE_MUSIC = Compatibility(
 @Suppress("unused")
 val vpnPatch = patch(
     name = "Built-in VPN",
-    description = "Adds a VPN entry to the YouTube Music settings that sends the app's traffic through a " +
+    description = "Adds a VPN entry to the YouTube Music and Morphe settings that sends the app's traffic through a " +
         "WireGuard server, without affecting other apps. Also include the Network proxy patch of " +
         "Morphe, but leave its setting off, so that requests made by other patches use the VPN too.",
     default = true
@@ -69,12 +72,16 @@ val vpnPatch = patch(
 
         resourceXml("res/xml/settings_headers.xml").use { settings ->
             settings.root.appendChild("Preference") {
-                setAttribute("android:key", "n2k02_vpn")
-                setAttribute("android:title", "VPN")
-                setAttribute("android:summary", "WireGuard, for this app only")
+                setAttribute("android:key", PREFERENCE_KEY)
+                setAttribute("android:title", PREFERENCE_TITLE)
+                setAttribute("android:summary", PREFERENCE_SUMMARY)
                 appendChild("intent") { setAttribute("android:action", SETTINGS_ACTION) }
             }
         }
+
+        // Morphe reads this when it finalizes, which is after every patch has executed.
+        val declarations = resourceFile(ADD_ON_PREFERENCES_FILE, copy = false)
+        declarations.writeText(declareMorpheEntry(declarations.takeIf { it.isFile }?.readText()))
 
         BuildExperimentalFingerprint.method.addInstruction(
             0,
