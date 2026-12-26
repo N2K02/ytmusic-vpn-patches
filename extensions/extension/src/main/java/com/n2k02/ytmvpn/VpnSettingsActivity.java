@@ -27,7 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Opened from the VPN entry in the YouTube Music settings. */
+/** Opened from the VPN entry in the Morphe settings. */
 public final class VpnSettingsActivity extends Activity {
     private static final int PICK_CONFIG = 1;
     private static final int MAX_CONFIG_BYTES = 64 * 1024;

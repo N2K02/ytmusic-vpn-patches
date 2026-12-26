@@ -38,7 +38,7 @@ private val YOUTUBE_MUSIC = Compatibility(
 @Suppress("unused")
 val vpnPatch = patch(
     name = "Built-in VPN",
-    description = "Adds a VPN entry to the YouTube Music and Morphe settings that sends the app's traffic through a " +
+    description = "Adds a VPN entry to the Morphe settings that sends the app's traffic through a " +
         "WireGuard server, without affecting other apps. Also include the Network proxy patch of " +
         "Morphe, but leave its setting off, so that requests made by other patches use the VPN too.",
     default = true
@@ -76,15 +76,6 @@ val vpnPatch = patch(
                         setAttribute("android:name", "android.intent.category.DEFAULT")
                     }
                 }
-            }
-        }
-
-        resourceXml("res/xml/settings_headers.xml").use { settings ->
-            settings.root.appendChild("Preference") {
-                setAttribute("android:key", PREFERENCE_KEY)
-                setAttribute("android:title", PREFERENCE_TITLE)
-                setAttribute("android:summary", PREFERENCE_SUMMARY)
-                appendChild("intent") { setAttribute("android:action", SETTINGS_ACTION) }
             }
         }
 
