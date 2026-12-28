@@ -1,3 +1,10 @@
+## [1.1.0](https://github.com/N2K02/ytmusic-vpn-patches/compare/v1.0.0...v1.1.0) (2026-12-28)
+
+### ✨ New Features
+
+* **YouTube Music - Built-in VPN:** Allow patching any version ([3b11f4e](https://github.com/N2K02/ytmusic-vpn-patches/commit/3b11f4e52c08f7480ad3fb22a423f6b1217dfa81))
+* **YouTube Music - Built-in VPN:** Skip versions without proxy support with a warning ([8e68238](https://github.com/N2K02/ytmusic-vpn-patches/commit/8e68238d377cd96305090698c11a13a94f5c925b))
+
 ## [1.1.0-dev.1](https://github.com/N2K02/ytmusic-vpn-patches/compare/v1.0.0...v1.1.0-dev.1) (2026-12-28)
 
 ### ✨ New Features
