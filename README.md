@@ -26,6 +26,13 @@ country if possible. A **favourite** is always used first, and **Add a country**
 Leave the *setting* of Network proxy off. The patch is only needed so that requests made by other
 Morphe patches, such as stream spoofing, use the VPN too. If the setting is on, the two compete.
 
+## Versions
+
+The versions in the table below are the ones that the Morphe patches support. Other versions can be patched too, but
+are experimental. On very old ones, such as 7.29.52, the VPN is skipped with a warning and the other patches are
+still applied, as the network library of those versions has no proxy support. The VPN entry is part of the Morphe
+settings, so those have to work with the version as well.
+
 ## What to expect
 
 - When the VPN is on but down, traffic is blocked instead of connecting directly.
@@ -48,7 +55,7 @@ Morphe patches, such as stream spoofing, use the VPN too. If the setting is on, 
     ./gradlew :extensions:extension:testDebugUnitTest :patches:test buildAndroid
 
 <!-- PATCHES_START -->
-> **[v1.0.0](https://github.com/N2K02/ytmusic-vpn-patches/releases/tag/v1.0.0)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**1 patch** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
+> **[v1.1.0-dev.1](https://github.com/N2K02/ytmusic-vpn-patches/releases/tag/v1.1.0-dev.1)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`dev`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**1 patch** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
 
 | # | App | Patches | Version | Package |
 |---|---|---|---|---|

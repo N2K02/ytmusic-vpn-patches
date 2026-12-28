@@ -40,3 +40,18 @@ internal object CreateHttpProxyFingerprint : Fingerprint(
         "Lorg/chromium/net/Proxy\$HttpConnectCallback;"
     )
 )
+
+internal object FromProxyListFingerprint : Fingerprint(
+    definingClass = PROXY_OPTIONS_CLASS,
+    name = "fromProxyList",
+    returnType = PROXY_OPTIONS_CLASS,
+    parameters = listOf("Ljava/util/List;")
+)
+
+/** Of older versions, with a parameter for connecting directly when the proxy fails. */
+internal object FromProxyListWithFallbackFingerprint : Fingerprint(
+    definingClass = PROXY_OPTIONS_CLASS,
+    name = "fromProxyList",
+    returnType = PROXY_OPTIONS_CLASS,
+    parameters = listOf("Ljava/util/List;", "I")
+)
