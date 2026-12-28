@@ -1,9 +1,6 @@
 package com.n2k02.patches.ytmvpn
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
-import app.morphe.patcher.patch.ApkFileType
-import app.morphe.patcher.patch.AppTarget
-import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.listApkEntries
 import app.morphe.patcher.patch.patch
@@ -21,21 +18,6 @@ internal const val PREFERENCE_TITLE = "VPN"
 private const val LIBRARY = "libn2k02vpn.so"
 private val SUPPORTED_ABIS = setOf("arm64-v8a", "armeabi-v7a", "x86_64")
 
-private val YOUTUBE_MUSIC = Compatibility(
-    name = "YouTube Music",
-    packageName = "com.google.android.apps.youtube.music",
-    apkFileType = ApkFileType.APK_REQUIRED,
-    appIconColor = 0xFF0000,
-    // The same versions as the Morphe patches, since both are applied together.
-    targets = listOf(
-        AppTarget(version = "9.51.51", minSdk = 28, isExperimental = true),
-        AppTarget(version = "9.50.51", minSdk = 28, isExperimental = true),
-        AppTarget(version = "9.44.56", minSdk = 26, isExperimental = true),
-        AppTarget(version = "9.35.54", minSdk = 26),
-        AppTarget(version = "9.15.51", minSdk = 26),
-    )
-)
-
 @Suppress("unused")
 val vpnPatch = patch(
     name = "Built-in VPN",
@@ -50,8 +32,15 @@ val vpnPatch = patch(
 
     execute {
         // Fail while patching, instead of with a missing method when the app starts.
-        SetProxyOptionsFingerprint.method
-        CreateHttpProxyFingerprint.method
+        requireProxySupport(buildList {
+            if (BuildExperimentalFingerprint.methodOrNull == null) add("buildExperimental")
+            if (SetProxyOptionsFingerprint.methodOrNull == null) add("setProxyOptions")
+            if (CreateHttpProxyFingerprint.methodOrNull == null) add("createHttpProxy")
+            // The extension supports both forms.
+            if (FromProxyListFingerprint.methodOrNull == null &&
+                FromProxyListWithFallbackFingerprint.methodOrNull == null
+            ) add("fromProxyList")
+        })
 
         addNativeLibrary()
 

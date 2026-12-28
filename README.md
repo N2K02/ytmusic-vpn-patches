@@ -26,6 +26,12 @@ country if possible. A **favourite** is always used first, and **Add a country**
 Leave the *setting* of Network proxy off. The patch is only needed so that requests made by other
 Morphe patches, such as stream spoofing, use the VPN too. If the setting is on, the two compete.
 
+## Versions
+
+The versions in the table below are the ones that the Morphe patches support. Other versions can be patched too, but
+are experimental. Very old ones, such as 7.29.52, are refused while patching, as their network library has no
+proxy support. The VPN entry is part of the Morphe settings, so those have to work with the version as well.
+
 ## What to expect
 
 - When the VPN is on but down, traffic is blocked instead of connecting directly.
