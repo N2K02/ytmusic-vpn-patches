@@ -29,8 +29,9 @@ Morphe patches, such as stream spoofing, use the VPN too. If the setting is on, 
 ## Versions
 
 The versions in the table below are the ones that the Morphe patches support. Other versions can be patched too, but
-are experimental. Very old ones, such as 7.29.52, are refused while patching, as their network library has no
-proxy support. The VPN entry is part of the Morphe settings, so those have to work with the version as well.
+are experimental. On very old ones, such as 7.29.52, the VPN is skipped with a warning and the other patches are
+still applied, as the network library of those versions has no proxy support. The VPN entry is part of the Morphe
+settings, so those have to work with the version as well.
 
 ## What to expect
 

@@ -3,7 +3,6 @@ package com.n2k02.patches.ytmvpn
 import app.morphe.patcher.patch.ApkFileType
 import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.Compatibility
-import app.morphe.patcher.patch.PatchException
 
 internal val YOUTUBE_MUSIC = Compatibility(
     name = "YouTube Music",
@@ -23,11 +22,12 @@ internal val YOUTUBE_MUSIC = Compatibility(
     )
 )
 
-/** @param missing What the network library of the app does not have. */
-internal fun requireProxySupport(missing: List<String>) {
-    if (missing.isEmpty()) return
-    throw PatchException(
-        "The built-in VPN does not work with this version of YouTube Music, because its network library " +
-            "has no proxy support (missing: ${missing.joinToString()}). Use a newer version."
-    )
+/**
+ * @param missing What the network library of the app does not have.
+ * @return Why the patch is skipped, or null if the app is supported.
+ */
+internal fun skipReason(missing: List<String>): String? {
+    if (missing.isEmpty()) return null
+    return "Skipped \"Built-in VPN\": this version of YouTube Music is too old, its network library has no " +
+        "proxy support (missing: ${missing.joinToString()}). Use a newer version to get the VPN."
 }

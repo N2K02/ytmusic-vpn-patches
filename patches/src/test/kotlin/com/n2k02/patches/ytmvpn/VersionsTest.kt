@@ -1,9 +1,8 @@
 package com.n2k02.patches.ytmvpn
 
-import app.morphe.patcher.patch.PatchException
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class VersionsTest {
@@ -23,12 +22,14 @@ class VersionsTest {
     }
 
     @Test
-    fun `explains why an old version does not work`() {
-        requireProxySupport(emptyList())
-        val message = assertFailsWith<PatchException> {
-            requireProxySupport(listOf("setProxyOptions", "createHttpProxy"))
-        }.message!!
-        assertTrue("Use a newer version" in message, message)
+    fun `does not skip a version with proxy support`() {
+        assertNull(skipReason(emptyList()))
+    }
+
+    @Test
+    fun `warns why an old version is skipped`() {
+        val message = skipReason(listOf("setProxyOptions", "createHttpProxy"))!!
+        assertTrue("Skipped" in message && "too old" in message, message)
         assertTrue("setProxyOptions, createHttpProxy" in message, message)
     }
 

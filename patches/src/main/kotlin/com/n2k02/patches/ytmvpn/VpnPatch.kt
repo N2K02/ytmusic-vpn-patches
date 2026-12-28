@@ -6,6 +6,7 @@ import app.morphe.patcher.patch.listApkEntries
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.resourceFile
 import app.morphe.patcher.patch.resourceXml
+import java.util.logging.Logger
 
 private const val EXTENSION_CLASS = "Lcom/n2k02/ytmvpn/VpnPatch;"
 private const val SETTINGS_ACTIVITY = "com.n2k02.ytmvpn.VpnSettingsActivity"
@@ -31,8 +32,9 @@ val vpnPatch = patch(
     extendWith("extensions/extension.mpe")
 
     execute {
-        // Fail while patching, instead of with a missing method when the app starts.
-        requireProxySupport(buildList {
+        // Checked before anything is changed, so that an app that is too old is left as it was,
+        // without a VPN entry that cannot work, and the other patches are still applied.
+        val missing = buildList {
             if (BuildExperimentalFingerprint.methodOrNull == null) add("buildExperimental")
             if (SetProxyOptionsFingerprint.methodOrNull == null) add("setProxyOptions")
             if (CreateHttpProxyFingerprint.methodOrNull == null) add("createHttpProxy")
@@ -40,7 +42,11 @@ val vpnPatch = patch(
             if (FromProxyListFingerprint.methodOrNull == null &&
                 FromProxyListWithFallbackFingerprint.methodOrNull == null
             ) add("fromProxyList")
-        })
+        }
+        skipReason(missing)?.let {
+            Logger.getLogger("Built-in VPN").warning(it)
+            return@execute
+        }
 
         addNativeLibrary()
 
