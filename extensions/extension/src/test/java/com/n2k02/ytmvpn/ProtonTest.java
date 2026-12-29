@@ -200,7 +200,7 @@ public class ProtonTest {
         assertTrue(ProtonSetup.isDue(now, now + 1, 0, false));
 
         // Often enough to be on time, and quick when nothing works.
-        assertEquals(15 * ProtonSetup.MINUTE, ProtonSetup.nextCheck(false));
+        assertEquals(5 * ProtonSetup.MINUTE, ProtonSetup.nextCheck(false));
         assertEquals(ProtonSetup.MINUTE, ProtonSetup.nextCheck(true));
 
         assertEquals("not updated yet", ProtonSetup.describeUpdate(now, 0));

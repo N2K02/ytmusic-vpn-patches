@@ -1,7 +1,6 @@
 package com.n2k02.ytmvpn;
 
 import static org.junit.Assert.assertEquals;
-import static org.robolectric.Shadows.shadowOf;
 
 import android.content.Context;
 import android.content.ContextWrapper;
@@ -12,6 +11,8 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadow.api.Shadow;
+import org.robolectric.shadows.ShadowConnectivityManager;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -24,10 +25,10 @@ public class NetworkWatchTest {
     @Test
     public void tellsTheEngineAboutEveryNewNetwork() {
         ConnectivityManager manager = context.getSystemService(ConnectivityManager.class);
+        ShadowConnectivityManager shadow = Shadow.extract(manager);
         VpnPatch.watchNetwork(context, changes::incrementAndGet);
-        assertEquals(1, shadowOf(manager).getNetworkCallbacks().size());
-        ConnectivityManager.NetworkCallback callback =
-                shadowOf(manager).getNetworkCallbacks().iterator().next();
+        assertEquals(1, shadow.getNetworkCallbacks().size());
+        ConnectivityManager.NetworkCallback callback = shadow.getNetworkCallbacks().iterator().next();
         int before = changes.get();
         callback.onAvailable(manager.getActiveNetwork());
         callback.onLost(manager.getActiveNetwork());

@@ -128,7 +128,7 @@ final class ProtonSetup {
      * @return Milliseconds until {@link #isDue} is asked again.
      */
     static long nextCheck(boolean down) {
-        return down ? MINUTE : 15 * MINUTE;
+        return down ? MINUTE : 5 * MINUTE;
     }
 
     /** @param updated 0 for never. */
