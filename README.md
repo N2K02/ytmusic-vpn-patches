@@ -37,11 +37,14 @@ settings, so those have to work with the version as well.
 
 - When the VPN is on but down, traffic is blocked instead of connecting directly.
 - If the VPN in use stops working, the next one in the list takes over by itself.
+- Without a network, the VPN waits and does nothing. It keeps its connection when the phone changes to another
+  network, and connects at once when there is one again.
 - If a network blocks the usual WireGuard port, other ports of Proton are tried.
 - "Connected" is only shown after a real handshake with the server.
 - Servers can be switched without restarting the app. If the chosen one does not respond, the one that
   worked before is used again.
 - The log (tag `N2K02 VPN`) tells why a server failed. It never contains keys, addresses or websites.
+  After a crash of the engine, it tells the reason each time the app starts, for two weeks.
 - **Check that I'm hidden** asks Cloudflare which address it sees, once through the VPN and once directly,
   and compares the two. It only runs when tapped.
 - Configurations are encrypted with the Android Keystore and are not part of settings exports.
@@ -50,7 +53,7 @@ settings, so those have to work with the version as well.
 
 ## Build
 
-    cd native && go test ./tunnel && cd ..
+    cd native && go test ./crash ./netstack ./proton ./tunnel && cd ..
     ANDROID_NDK_HOME=/path/to/ndk native/build-android.sh
     ./gradlew :extensions:extension:testDebugUnitTest :patches:test buildAndroid
 

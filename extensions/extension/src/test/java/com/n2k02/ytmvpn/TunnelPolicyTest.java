@@ -43,6 +43,19 @@ public class TunnelPolicyTest {
     }
 
     @Test
+    public void aMissingNetworkIsNotAFaultOfTheVpn() {
+        TunnelPolicy.Status status = describe(true, true, true, TunnelPolicy.OFFLINE);
+        assertEquals("No network", status.title);
+        assertEquals(TunnelPolicy.Level.WAITING, status.level);
+        // Only a VPN that does not work is a reason to ask Proton for other servers.
+        assertFalse(TunnelPolicy.isDown(TunnelPolicy.OFFLINE));
+        assertTrue(TunnelPolicy.isDown("error: the server does not answer"));
+        for (String working : new String[]{"connected", "idle", "connecting", "switching"}) {
+            assertFalse(TunnelPolicy.isDown(working));
+        }
+    }
+
+    @Test
     public void noticesAFailedSwitch() {
         TunnelPolicy.Status good = describe(true, true, true, "connected");
         TunnelPolicy.Status switching = describe(true, true, true, "switching");

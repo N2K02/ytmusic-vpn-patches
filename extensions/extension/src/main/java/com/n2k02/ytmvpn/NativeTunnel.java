@@ -14,9 +14,13 @@ final class NativeTunnel {
 
     /**
      * @param configs Configurations as {@link VpnList#configs()} returns them, best first.
+     * @param crashes A file that remembers why the engine crashed. The next start logs it.
      * @return The loopback port of the proxy, or 0 on failure.
      */
-    static native int start(String configs, String user, String password);
+    static native int start(String configs, String user, String password, String crashes);
+
+    /** Tells the engine that the phone got a network, or changed to another one. */
+    static native void networkChanged();
 
     /** @return "connected", "idle", "connecting", "switching" or "error: reason". */
     static native String status();

@@ -44,8 +44,9 @@ final class VpnSwitch {
             Thread.sleep(POLL_MILLISECONDS);
             if (latest.get() != number) return; // Another one was chosen meanwhile.
             TunnelPolicy.Status status = TunnelPolicy.describe(true, true, true, VpnPatch.nativeStatus());
-            VpnList.Vpn active = VpnPatch.active(store.load());
-            if (status.level != TunnelPolicy.Level.GOOD || active == null) continue;
+            if (status.level != TunnelPolicy.Level.GOOD) continue;
+            VpnList.Vpn active = VpnPatch.active(store.load()); // Decrypts, so only when it can matter.
+            if (active == null) continue;
 
             boolean failed = TunnelPolicy.switchFailed(wanted.config, active.config, status);
             VpnPatch.update(store.edit(list -> {

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/N2K02/ytmusic-vpn-patches/native/crash"
 	"github.com/N2K02/ytmusic-vpn-patches/native/proton"
 	"github.com/N2K02/ytmusic-vpn-patches/native/tunnel"
 )
@@ -35,14 +36,18 @@ func goValidate(config *C.char) *C.char {
 }
 
 // goStart takes configurations separated by separator, best first. It returns the loopback port,
-// or 0 on failure. Calling it again returns the same port.
+// or 0 on failure. Calling it again returns the same port. crashes is a file that remembers why the
+// engine crashed, or empty.
 //
 //export goStart
-func goStart(configs, user, password *C.char) C.int {
+func goStart(configs, user, password, crashes *C.char) C.int {
 	mu.Lock()
 	defer mu.Unlock()
 	if current != nil {
 		return C.int(current.Port())
+	}
+	if last := crash.Watch(C.GoString(crashes), time.Now()); last != "" {
+		tunnel.Log("The last crash of the engine: " + last)
 	}
 	started, err := tunnel.Start(parse(C.GoString(configs)), tunnel.ProbeTarget, C.GoString(user), C.GoString(password))
 	if err != nil {
@@ -62,6 +67,15 @@ func goUpdate(configs *C.char) C.int {
 	}
 	running.Update(parse(C.GoString(configs)))
 	return 1
+}
+
+// goNetworkChanged has to be called when the phone gets a network, or changes to another one.
+//
+//export goNetworkChanged
+func goNetworkChanged() {
+	if running := get(); running != nil {
+		running.NetworkChanged()
+	}
 }
 
 func parse(configs string) (parsed []*tunnel.Config) {
