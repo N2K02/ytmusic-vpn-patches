@@ -9,7 +9,6 @@ import java.util.List;
 
 /** Keeps the Proton servers up to date while the app is open. */
 final class ProtonUpdater {
-    private static final long CHECK_MILLISECONDS = 60_000;
     /** Lets the app load first. */
     private static final long START_MILLISECONDS = 20_000;
 
@@ -29,11 +28,11 @@ final class ProtonUpdater {
         watching = true;
         VpnStore store = new VpnStore(context);
         Thread thread = new Thread(() -> {
-            boolean wasDown = false;
+            boolean wasDown = false; // Of the last check.
             sleep(START_MILLISECONDS);
             while (true) {
                 try {
-                    boolean down = VpnPatch.nativeStatus().startsWith("error");
+                    boolean down = TunnelPolicy.isDown(VpnPatch.nativeStatus());
                     // One failure can be a moment without a signal.
                     boolean due = ProtonSetup.isDue(
                             System.currentTimeMillis(), store.updated(), store.tried(), down && wasDown);
@@ -42,7 +41,7 @@ final class ProtonUpdater {
                 } catch (Exception | LinkageError ex) {
                     Log.w(VpnPatch.TAG, "Could not update the servers: " + ex.getMessage());
                 }
-                sleep(CHECK_MILLISECONDS);
+                sleep(ProtonSetup.nextCheck(wasDown));
             }
         }, "N2K02 VPN updates");
         thread.setDaemon(true);

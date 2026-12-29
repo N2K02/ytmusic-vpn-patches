@@ -121,6 +121,16 @@ final class ProtonSetup {
         return now - updated >= DAY && now - tried >= HOUR;
     }
 
+    /**
+     * There is mostly nothing to do for a day, so the phone is not kept busy with looking.
+     *
+     * @param down Whether no server works right now.
+     * @return Milliseconds until {@link #isDue} is asked again.
+     */
+    static long nextCheck(boolean down) {
+        return down ? MINUTE : 5 * MINUTE;
+    }
+
     /** @param updated 0 for never. */
     static String describeUpdate(long now, long updated) {
         if (updated <= 0) return "not updated yet";

@@ -18,12 +18,17 @@ import (
 )
 
 const (
-	dialTimeout  = 20 * time.Second
-	maxRetryWait = 10 * time.Second
+	dialTimeout = 20 * time.Second
+	// How long to wait before all servers are tried again. Without a connection that waits for the
+	// VPN there is no hurry, and trying costs battery. A new connection or network ends the wait.
+	maxRetryWait     = 10 * time.Second
+	maxIdleRetryWait = 5 * time.Minute
 	// WireGuard only repeats a lost handshake after 5 seconds, so a new device is used sooner.
 	handshakeTimeout  = 3 * time.Second
 	handshakeAttempts = 4
 	handshakePoll     = 20 * time.Millisecond
+	handshakeSoon     = 400 * time.Millisecond // Most servers answered by then.
+	slowHandshakePoll = 100 * time.Millisecond
 	probeTimeout      = 8 * time.Second
 	probeCount        = 3
 	suspectPause      = 10 * time.Second
@@ -36,7 +41,10 @@ const (
 // Log receives what the engine does. It never gets keys, addresses or websites.
 var Log = func(string) {}
 
-var errSwitched = errors.New("another server was chosen")
+var (
+	errSwitched = errors.New("another server was chosen")
+	errOffline  = errors.New("the phone has no network")
+)
 
 // Tunnel keeps one of its configurations connected and proxies the app through it.
 //
@@ -45,32 +53,42 @@ var errSwitched = errors.New("another server was chosen")
 type Tunnel struct {
 	probe    string
 	auth     string
+	hasRoute func(endpoint string) bool // Whether the phone has a network that leads there.
 	listener net.Listener
 	ctx      context.Context
 	cancel   context.CancelFunc
 	suspect  chan struct{} // Signals that connections through the VPN are failing.
 	wake     chan struct{} // Signals that wanted or configs changed.
+	demand   chan struct{} // Signals that a connection waits for the VPN.
+	moved    chan struct{} // Signals that the phone has another network.
 	done     chan struct{} // Closed when the supervisor has cleaned up.
 
-	mu      sync.Mutex
-	configs []*Config // Best first.
-	wanted  *Config   // What the user chose, until it was tried.
-	choices int       // Counts how often the user chose, to notice a new choice.
-	session *session
-	changed chan struct{} // Closed and replaced whenever session changes.
-	lastErr string
+	mu       sync.Mutex
+	configs  []*Config // Best first.
+	wanted   *Config   // What the user chose, until it was tried.
+	choices  int       // Counts how often the user chose, to notice a new choice.
+	session  *session
+	changed  chan struct{} // Closed and replaced whenever session changes.
+	lastErr  string
+	failures int // How often in a row no server worked.
+	waiting  int // Connections that wait for the VPN.
+	open     int // Connections that use the VPN.
 }
 
 // Start listens immediately and connects in the background, so the caller can configure the
 // app's network stack without blocking. The configurations are tried in the given order.
 func Start(configs []*Config, probe, user, password string) (*Tunnel, error) {
+	return launch(configs, probe, user, password, hasRoute)
+}
+
+func launch(configs []*Config, probe, user, password string, hasRoute func(string) bool) (*Tunnel, error) {
 	if user == "" || password == "" {
 		return nil, errors.New("proxy credentials are required")
 	}
 	if len(configs) == 0 {
 		return nil, errors.New("no configuration")
 	}
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	listener, err := listen()
 	if err != nil {
 		return nil, err
 	}
@@ -79,17 +97,26 @@ func Start(configs []*Config, probe, user, password string) (*Tunnel, error) {
 		configs:  configs,
 		probe:    probe,
 		auth:     "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+password)),
+		hasRoute: hasRoute,
 		listener: listener,
 		ctx:      ctx,
 		cancel:   cancel,
 		suspect:  make(chan struct{}, 1),
 		wake:     make(chan struct{}, 1),
+		demand:   make(chan struct{}, 1),
+		moved:    make(chan struct{}, 1),
 		done:     make(chan struct{}),
 		changed:  make(chan struct{}),
 	}
 	go t.supervise()
 	go t.serve()
 	return t, nil
+}
+
+// listen turns off the keepalive that Go sends every 15 seconds. The app is on the same phone.
+func listen() (net.Listener, error) {
+	local := net.ListenConfig{KeepAlive: -1}
+	return local.Listen(context.Background(), "tcp4", "127.0.0.1:0")
 }
 
 // Port is the loopback port of the proxy.
@@ -122,6 +149,7 @@ func (t *Tunnel) Use(config *Config) bool {
 	}
 	t.wanted = known
 	t.choices++
+	t.failures = 0
 	signal(t.wake)
 	return true
 }
@@ -134,6 +162,17 @@ func (t *Tunnel) Update(configs []*Config) {
 	if t.wanted != nil {
 		t.wanted = find(configs, t.wanted)
 	}
+	t.failures = 0
+	signal(t.wake)
+}
+
+// NetworkChanged has to be called when the phone gets a network, or changes to another one. The VPN
+// then connects at once, or finds out whether its connection still works.
+func (t *Tunnel) NetworkChanged() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.failures = 0
+	signal(t.moved)
 	signal(t.wake)
 }
 
@@ -210,11 +249,17 @@ func (t *Tunnel) describe(config *Config) string {
 // when it stops working.
 func (t *Tunnel) supervise() {
 	defer close(t.done)
-	wait := time.Second
 	var worked, failed *Config
 	for t.ctx.Err() == nil {
 		drain(t.wake) // What was signalled before is part of the queue.
 		queue, choice := t.queue(worked, failed)
+		if !slices.ContainsFunc(queue, t.reachable) {
+			if t.fail(errOffline) {
+				Log("Waiting, as " + errOffline.Error())
+			}
+			t.rest()
+			continue
+		}
 		again := false
 		for _, config := range queue {
 			name := t.describe(config)
@@ -230,7 +275,8 @@ func (t *Tunnel) supervise() {
 				s.close()
 			}
 			if verified {
-				worked, failed, wait = config, nil, time.Second
+				worked, failed = config, nil
+				t.recovered()
 			}
 			if errors.Is(err, errSwitched) {
 				again = true
@@ -253,13 +299,83 @@ func (t *Tunnel) supervise() {
 		if again {
 			continue
 		}
-		// None of them works, which mostly means that the phone is offline.
+		// None of them works, which mostly means that the network has no internet.
+		t.rest()
+	}
+}
+
+func (t *Tunnel) reachable(config *Config) bool { return t.hasRoute(config.peers[0].endpoint) }
+
+// hasRoute tells if the phone has a network at all for this address, without sending anything.
+func hasRoute(endpoint string) bool {
+	host, _, err := net.SplitHostPort(endpoint)
+	if err != nil {
+		return true // Not a question of the network.
+	}
+	hosts := []string{host}
+	if net.ParseIP(host) == nil {
+		// Looking up the name would take long without a network. These are for documentation only.
+		hosts = []string{"192.0.2.1", "2001:db8::1"}
+	}
+	for _, host := range hosts {
+		// For UDP, this only chooses the network.
+		if c, err := net.Dial("udp", net.JoinHostPort(host, "9")); err == nil {
+			_ = c.Close()
+			return true
+		}
+	}
+	return false
+}
+
+// fail remembers why there is no connection. It returns whether that is new.
+func (t *Tunnel) fail(reason error) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	known := t.lastErr == reason.Error()
+	t.lastErr = reason.Error()
+	return !known
+}
+
+func (t *Tunnel) recovered() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.failures = 0
+}
+
+// retryWait is how long to wait after so many failures in a row.
+func retryWait(failures int, waiting bool) time.Duration {
+	limit := maxIdleRetryWait
+	if waiting {
+		limit = maxRetryWait
+	}
+	return min(time.Second<<min(failures, 20), limit)
+}
+
+// rest waits before the next try. It ends early for a choice of the user or another network, and
+// gets shorter as soon as a connection waits for the VPN.
+func (t *Tunnel) rest() {
+	began := time.Now()
+	for {
+		t.mu.Lock()
+		left := retryWait(t.failures, t.waiting > 0) - time.Since(began)
+		if left <= 0 {
+			t.failures++
+			t.mu.Unlock()
+			return
+		}
+		t.mu.Unlock()
+		timer := time.NewTimer(left)
 		select {
 		case <-t.ctx.Done():
+			timer.Stop()
+			return
 		case <-t.wake:
-		case <-time.After(wait):
-			wait = min(wait*2, maxRetryWait)
+			timer.Stop()
+			return
+		case <-t.demand:
+		case <-timer.C:
 		}
+		timer.Stop()
 	}
 }
 
@@ -295,10 +411,13 @@ func (t *Tunnel) connect(config *Config, choice int) (*session, error) {
 
 // watch returns when the session no longer works, and whether it ever did. A failed connection
 // alone is no proof, as a website can be down too, so the VPN is checked before it is given up.
+//
+// While the phone has no network the session is kept, because WireGuard goes on with the next one.
 func (t *Tunnel) watch(s *session, choice int) (verified bool, err error) {
 	var pause <-chan time.Time
 	var suspect chan struct{}
 	checked := s.checked // The first check runs since the device was started.
+	moved := false       // Whether the network changed during the check.
 	for {
 		select {
 		case <-t.ctx.Done():
@@ -307,11 +426,25 @@ func (t *Tunnel) watch(s *session, choice int) (verified bool, err error) {
 			if t.outdated(s.config, choice) {
 				return verified, errSwitched
 			}
-		case err := <-checked:
-			if err != nil && verified {
-				return true, errors.New("the server stopped responding")
+		case <-t.moved:
+			if checked != nil {
+				moved = true
+			} else if t.inUse() {
+				pause, suspect, checked = nil, nil, s.check(t.probe)
 			}
-			if err != nil {
+		case err := <-checked:
+			if err != nil && moved {
+				moved, checked = false, s.check(t.probe) // The old network may be the reason.
+				continue
+			}
+			offline := err != nil && !t.reachable(s.config)
+			if err != nil && !(verified && offline) {
+				if offline {
+					return false, errOffline
+				}
+				if verified {
+					return true, errors.New("the server stopped responding")
+				}
 				return false, errors.New("the server answers, but has no internet access")
 			}
 			if !verified {
@@ -319,13 +452,25 @@ func (t *Tunnel) watch(s *session, choice int) (verified bool, err error) {
 				t.tried(s.config, choice, "")
 				Log(t.describe(s.config) + " works")
 			}
-			checked, pause = nil, time.After(suspectPause)
+			moved, checked, pause = false, nil, time.After(suspectPause)
 		case <-pause:
 			pause, suspect = nil, t.suspect
 		case <-suspect:
-			suspect, checked = nil, s.check(t.probe)
+			suspect = nil
+			if t.reachable(s.config) {
+				checked = s.check(t.probe)
+			} else {
+				pause = time.After(suspectPause)
+			}
 		}
 	}
+}
+
+// inUse tells if the app has connections, so that the VPN stays silent for an app that does nothing.
+func (t *Tunnel) inUse() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.open > 0 || t.waiting > 0
 }
 
 // Test measures a configuration. The one in use is measured through the running session, because
@@ -396,7 +541,9 @@ func resolveEndpoint(ctx context.Context, endpoint string) (string, error) {
 // Connected means that a handshake with the server really happened recently.
 func (t *Tunnel) Status() string {
 	t.mu.Lock()
-	s, lastErr, switching := t.session, t.lastErr, t.wanted != nil
+	s, lastErr := t.session, t.lastErr
+	// Without a network, a choice of the user is kept for later.
+	switching := t.wanted != nil && (s != nil || lastErr != errOffline.Error())
 	t.mu.Unlock()
 	if t.ctx.Err() != nil {
 		return "error: stopped"
@@ -535,6 +682,8 @@ func (t *Tunnel) handle(client net.Conn) {
 		return
 	}
 	defer server.Close()
+	t.count(&t.open, 1)
+	defer t.count(&t.open, -1)
 
 	if plain {
 		request.Header.Del("Proxy-Authorization")
@@ -564,6 +713,12 @@ func (t *Tunnel) handle(client net.Conn) {
 	<-done
 }
 
+func (t *Tunnel) count(connections *int, change int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	*connections += change
+}
+
 // dial resolves names with the VPN's DNS and connects through the VPN.
 func (t *Tunnel) dial(target string) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(t.ctx, dialTimeout)
@@ -571,14 +726,21 @@ func (t *Tunnel) dial(target string) (net.Conn, error) {
 	for {
 		t.mu.Lock()
 		s, changed := t.session, t.changed
+		if s == nil {
+			t.waiting++
+		}
 		t.mu.Unlock()
 		if s == nil {
+			signal(t.demand)
 			select {
 			case <-changed:
-				continue
 			case <-ctx.Done():
+			}
+			t.count(&t.waiting, -1)
+			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
+			continue
 		}
 		attempt, stop := context.WithCancel(ctx)
 		unlink := context.AfterFunc(s.ctx, stop)

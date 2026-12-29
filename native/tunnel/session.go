@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/N2K02/ytmusic-vpn-patches/native/netstack"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 const (
@@ -102,9 +102,8 @@ func (s *session) close() {
 }
 
 func (s *session) waitForHandshake(ctx context.Context) bool {
+	began := time.Now()
 	timeout := time.After(handshakeTimeout)
-	poll := time.NewTicker(handshakePoll)
-	defer poll.Stop()
 	for {
 		if state, err := s.device.IpcGet(); err == nil && handshakeIsRecent(state, time.Now()) {
 			return true
@@ -114,9 +113,17 @@ func (s *session) waitForHandshake(ctx context.Context) bool {
 			return false
 		case <-timeout:
 			return false
-		case <-poll.C:
+		case <-time.After(pollWait(time.Since(began))):
 		}
 	}
+}
+
+// pollWait notices a quick answer at once, without asking 50 times a second for a server that is down.
+func pollWait(waited time.Duration) time.Duration {
+	if waited < handshakeSoon {
+		return handshakePoll
+	}
+	return slowHandshakePoll
 }
 
 // check tells whether the internet can be reached through the VPN.

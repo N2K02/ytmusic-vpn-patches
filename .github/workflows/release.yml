@@ -42,7 +42,7 @@ jobs:
 
       - name: Test the WireGuard engine
         working-directory: native
-        run: go test -race -count=1 ./tunnel ./proton
+        run: go test -race -count=1 ./crash ./netstack ./proton ./tunnel
 
       - name: Build the WireGuard engine
         run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" native/build-android.sh

@@ -19,10 +19,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/N2K02/ytmusic-vpn-patches/native/netstack"
 	"golang.org/x/net/dns/dnsmessage"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 const testProbe = "10.9.0.1:443"
@@ -146,7 +146,7 @@ func server(t *testing.T) (conf string, stop func(), inside *netstack.Net) {
 	if err = dev.Up(); err != nil {
 		t.Fatal(err)
 	}
-	web, err := stack.ListenTCP(&net.TCPAddr{Port: 80})
+	web, err := stack.ListenTCP(netip.AddrPortFrom(netip.Addr{}, 80))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func server(t *testing.T) (conf string, stop func(), inside *netstack.Net) {
 		body, _ := io.ReadAll(r.Body)
 		fmt.Fprintf(w, "%s from %s", bytes.ToUpper(body), strings.Split(r.RemoteAddr, ":")[0])
 	}))
-	echo, err := stack.ListenTCP(&net.TCPAddr{Port: 443})
+	echo, err := stack.ListenTCP(netip.AddrPortFrom(netip.Addr{}, 443))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -574,7 +574,7 @@ func TestNamesAreAskedOnce(t *testing.T) {
 func fakeServerWithDNS(t *testing.T, asked *atomic.Int32) string {
 	t.Helper()
 	conf, _, stack := server(t)
-	dns, err := stack.ListenUDP(&net.UDPAddr{Port: 53})
+	dns, err := stack.ListenUDP(netip.AddrPortFrom(netip.Addr{}, 53))
 	if err != nil {
 		t.Fatal(err)
 	}
