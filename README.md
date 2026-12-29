@@ -41,6 +41,8 @@ settings, so those have to work with the version as well.
   network, and connects at once when there is one again.
 - If a network blocks the usual WireGuard port, other ports of Proton are tried.
 - "Connected" is only shown after a real handshake with the server.
+- A server counts as working only if it lets a secure connection to YouTube through. One that accepts connections
+  and then closes them is skipped, also when it starts doing that later.
 - Servers can be switched without restarting the app. If the chosen one does not respond, the one that
   worked before is used again.
 - The log (tag `N2K02 VPN`) tells why a server failed. It never contains keys, addresses or websites.

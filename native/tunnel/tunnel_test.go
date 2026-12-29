@@ -4,11 +4,16 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/ecdh"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/netip"
@@ -25,7 +30,36 @@ import (
 	"golang.zx2c4.com/wireguard/device"
 )
 
-const testProbe = "10.9.0.1:443"
+const (
+	testProbe    = "10.9.0.1:443"
+	tlsHandshake = 0x16 // The first byte of a secure connection.
+)
+
+// readerConn is a connection that was already read from.
+type readerConn struct {
+	net.Conn
+	r io.Reader
+}
+
+func (c readerConn) Read(b []byte) (int, error) { return c.r.Read(b) }
+
+func certificate(t *testing.T, address string) tls.Certificate {
+	t.Helper()
+	private, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		NotAfter:     time.Now().Add(time.Hour),
+		IPAddresses:  []net.IP{net.ParseIP(address)},
+	}
+	signed, err := x509.CreateCertificate(rand.Reader, template, template, private.Public(), private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{signed}, PrivateKey: private}
+}
 
 func key(t *testing.T) *ecdh.PrivateKey {
 	t.Helper()
@@ -125,6 +159,13 @@ func stoppableServer(t *testing.T) (conf string, stop func()) {
 
 func server(t *testing.T) (conf string, stop func(), inside *netstack.Net) {
 	t.Helper()
+	return serverThat(t, new(atomic.Bool))
+}
+
+// serverThat closes every secure connection without an answer while refuses is set.
+func serverThat(t *testing.T, refuses *atomic.Bool) (conf string, stop func(), inside *netstack.Net) {
+	t.Helper()
+	secure := &tls.Config{Certificates: []tls.Certificate{certificate(t, "10.9.0.1")}}
 	serverKey, clientKey := key(t), key(t)
 	addr := netip.MustParseAddr("10.9.0.1")
 	tun, stack, err := netstack.CreateNetTUN([]netip.Addr{addr}, nil, defaultMTU)
@@ -171,7 +212,15 @@ func server(t *testing.T) (conf string, stop func(), inside *netstack.Net) {
 			if err != nil {
 				return
 			}
-			go func() { defer c.Close(); io.Copy(c, c) }()
+			go func() {
+				defer c.Close()
+				r := bufio.NewReader(c)
+				if first, err := r.Peek(1); err != nil || first[0] != tlsHandshake {
+					io.Copy(c, r)
+				} else if !refuses.Load() {
+					_ = tls.Server(readerConn{c, r}, secure).Handshake()
+				}
+			}()
 		}
 	}()
 	return fmt.Sprintf("[Interface]\nPrivateKey=%s\nAddress=10.9.0.2/32\n[Peer]\nPublicKey=%s\nEndpoint=127.0.0.1:%d\nAllowedIPs=0.0.0.0/0\n",
@@ -234,6 +283,7 @@ func TestConnectCarriesLargeData(t *testing.T) {
 	}
 	sent := make([]byte, 4<<20)
 	rand.Read(sent)
+	sent[0] = 'x' // Not the start of a secure connection.
 	go func() { c.Write(sent); c.(*net.TCPConn).CloseWrite() }()
 	c.SetReadDeadline(time.Now().Add(30 * time.Second))
 	got, err := io.ReadAll(r)
