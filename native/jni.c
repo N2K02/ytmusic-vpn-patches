@@ -18,16 +18,24 @@ JNI(jstring, validate)(JNIEnv *env, jclass type, jstring config) {
     return take(env, reason);
 }
 
-JNI(jint, start)(JNIEnv *env, jclass type, jstring config, jstring user, jstring password) {
+JNI(jint, start)(JNIEnv *env, jclass type, jstring config, jstring user, jstring password, jstring crashes) {
     const char *c = (*env)->GetStringUTFChars(env, config, NULL);
     const char *u = (*env)->GetStringUTFChars(env, user, NULL);
     const char *p = (*env)->GetStringUTFChars(env, password, NULL);
+    const char *f = (*env)->GetStringUTFChars(env, crashes, NULL);
     jint port = 0;
-    if (c != NULL && u != NULL && p != NULL) port = goStart((char *) c, (char *) u, (char *) p);
+    if (c != NULL && u != NULL && p != NULL && f != NULL) {
+        port = goStart((char *) c, (char *) u, (char *) p, (char *) f);
+    }
     if (c != NULL) (*env)->ReleaseStringUTFChars(env, config, c);
     if (u != NULL) (*env)->ReleaseStringUTFChars(env, user, u);
     if (p != NULL) (*env)->ReleaseStringUTFChars(env, password, p);
+    if (f != NULL) (*env)->ReleaseStringUTFChars(env, crashes, f);
     return port;
+}
+
+JNI(void, networkChanged)(JNIEnv *env, jclass type) {
+    goNetworkChanged();
 }
 
 JNI(jstring, status)(JNIEnv *env, jclass type) {

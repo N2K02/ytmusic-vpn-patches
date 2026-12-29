@@ -7,6 +7,9 @@ final class TunnelPolicy {
     /** Port 9 (discard). Nothing listens there, so every request fails instead of leaking. */
     static final int BLOCKED_PORT = 9;
 
+    /** What the engine says without a network. */
+    static final String OFFLINE = "error: the phone has no network";
+
     enum Level { OFF, GOOD, WAITING, BAD }
 
     static final class Status {
@@ -44,6 +47,11 @@ final class TunnelPolicy {
         return status.level == Level.GOOD && active != null && !active.equals(wanted);
     }
 
+    /** @return Whether no server works, though the phone has a network. */
+    static boolean isDown(String nativeStatus) {
+        return nativeStatus.startsWith("error") && !OFFLINE.equals(nativeStatus);
+    }
+
     /** @param applied Whether the app was started with the VPN on. */
     static Status describe(boolean enabled, boolean hasConfig, boolean applied, String nativeStatus) {
         if (enabled != applied) {
@@ -64,6 +72,9 @@ final class TunnelPolicy {
         }
         if ("connecting".equals(nativeStatus)) {
             return new Status(Level.WAITING, "Connecting…", "YouTube Music stays offline until the VPN is up.");
+        }
+        if (OFFLINE.equals(nativeStatus)) {
+            return new Status(Level.WAITING, "No network", "The VPN connects when your phone is online again.");
         }
         String reason = nativeStatus != null && nativeStatus.startsWith("error: ")
                 ? nativeStatus.substring("error: ".length()) : "could not start";

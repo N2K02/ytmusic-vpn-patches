@@ -44,8 +44,9 @@ final class VpnSwitch {
             Thread.sleep(POLL_MILLISECONDS);
             if (latest.get() != number) return; // Another one was chosen meanwhile.
             TunnelPolicy.Status status = TunnelPolicy.describe(true, true, true, VpnPatch.nativeStatus());
-            VpnList.Vpn active = VpnPatch.active(store.load());
-            if (status.level != TunnelPolicy.Level.GOOD || active == null) continue;
+            if (status.level != TunnelPolicy.Level.GOOD) continue;
+            VpnList.Vpn active = VpnPatch.active(store.load()); // Decrypts, so only when it can matter.
+            if (active == null) continue;
 
             boolean failed = TunnelPolicy.switchFailed(wanted.config, active.config, status);
             VpnPatch.update(store.edit(list -> {
@@ -54,7 +55,7 @@ final class VpnSwitch {
             }));
             if (failed) {
                 Log.i(VpnPatch.TAG, wanted.name + " did not work, using " + active.name);
-                String text = VpnDetails.place(wanted.name) + " did not respond. Back on "
+                String text = VpnDetails.place(wanted.name) + " did not work. Back on "
                         + VpnDetails.place(active.name) + ".";
                 new Handler(Looper.getMainLooper()).post(
                         () -> Toast.makeText(context, text, Toast.LENGTH_LONG).show());

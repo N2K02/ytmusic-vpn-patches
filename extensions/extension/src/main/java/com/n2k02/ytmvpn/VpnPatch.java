@@ -12,6 +12,8 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.Network;
 import android.util.Base64;
 import android.util.Log;
 import android.util.Pair;
@@ -20,6 +22,7 @@ import org.chromium.net.CronetEngine;
 import org.chromium.net.Proxy;
 import org.chromium.net.ProxyOptions;
 
+import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -35,6 +38,7 @@ public final class VpnPatch {
     static final String TAG = "N2K02 VPN";
     private static final String USER = "app";
     private static final int DISALLOW_DIRECT = 0;
+    private static final String CRASHES = "n2k02_vpn_crash";
 
     private static final String PASSWORD = randomPassword();
     private static Integer proxyPort; // The choice for this process, made once.
@@ -97,14 +101,37 @@ public final class VpnPatch {
         int port = 0;
         if (enabled && mainProcess) {
             try {
-                port = NativeTunnel.start(store.load().configs(), USER, PASSWORD);
-                if (port > 0) ProtonUpdater.watch(context);
+                String crashes = new File(context.getNoBackupFilesDir(), CRASHES).getPath();
+                port = NativeTunnel.start(store.load().configs(), USER, PASSWORD, crashes);
+                if (port > 0) {
+                    watchNetwork(context, NativeTunnel::networkChanged);
+                    ProtonUpdater.watch(context);
+                }
             } catch (Exception | LinkageError ex) {
                 Log.e(TAG, "Could not start the tunnel", ex);
             }
         }
         proxyPort = TunnelPolicy.proxyPort(enabled, mainProcess, port);
         return proxyPort;
+    }
+
+    /**
+     * Without this the engine still finds a new network, but later. So it is no reason to fail.
+     *
+     * @param changed Called for the current network too.
+     */
+    static void watchNetwork(Context context, Runnable changed) {
+        try {
+            context.getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(
+                    new ConnectivityManager.NetworkCallback() {
+                        @Override
+                        public void onAvailable(Network network) {
+                            changed.run();
+                        }
+                    });
+        } catch (RuntimeException ex) {
+            Log.w(TAG, "Could not watch the network", ex);
+        }
     }
 
     /** Whether this process was started with the VPN on. */

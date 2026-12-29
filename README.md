@@ -37,11 +37,16 @@ settings, so those have to work with the version as well.
 
 - When the VPN is on but down, traffic is blocked instead of connecting directly.
 - If the VPN in use stops working, the next one in the list takes over by itself.
+- Without a network, the VPN waits and does nothing. It keeps its connection when the phone changes to another
+  network, and connects at once when there is one again.
 - If a network blocks the usual WireGuard port, other ports of Proton are tried.
 - "Connected" is only shown after a real handshake with the server.
+- A server counts as working only if it lets a secure connection to YouTube through. One that accepts connections
+  and then closes them is skipped, also when it starts doing that later.
 - Servers can be switched without restarting the app. If the chosen one does not respond, the one that
   worked before is used again.
 - The log (tag `N2K02 VPN`) tells why a server failed. It never contains keys, addresses or websites.
+  After a crash of the engine, it tells the reason each time the app starts, for two weeks.
 - **Check that I'm hidden** asks Cloudflare which address it sees, once through the VPN and once directly,
   and compares the two. It only runs when tapped.
 - Configurations are encrypted with the Android Keystore and are not part of settings exports.
@@ -50,12 +55,12 @@ settings, so those have to work with the version as well.
 
 ## Build
 
-    cd native && go test ./tunnel && cd ..
+    cd native && go test ./crash ./netstack ./proton ./tunnel && cd ..
     ANDROID_NDK_HOME=/path/to/ndk native/build-android.sh
     ./gradlew :extensions:extension:testDebugUnitTest :patches:test buildAndroid
 
 <!-- PATCHES_START -->
-> **[v1.1.0](https://github.com/N2K02/ytmusic-vpn-patches/releases/tag/v1.1.0)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**1 patch** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
+> **[v1.1.1-dev.2](https://github.com/N2K02/ytmusic-vpn-patches/releases/tag/v1.1.1-dev.2)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`dev`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**1 patch** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
 
 | # | App | Patches | Version | Package |
 |---|---|---|---|---|

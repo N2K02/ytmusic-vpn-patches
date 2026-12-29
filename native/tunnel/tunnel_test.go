@@ -4,11 +4,16 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/ecdh"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/netip"
@@ -19,13 +24,42 @@ import (
 	"testing"
 	"time"
 
+	"github.com/N2K02/ytmusic-vpn-patches/native/netstack"
 	"golang.org/x/net/dns/dnsmessage"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
-const testProbe = "10.9.0.1:443"
+const (
+	testProbe    = "10.9.0.1:443"
+	tlsHandshake = 0x16 // The first byte of a secure connection.
+)
+
+// readerConn is a connection that was already read from.
+type readerConn struct {
+	net.Conn
+	r io.Reader
+}
+
+func (c readerConn) Read(b []byte) (int, error) { return c.r.Read(b) }
+
+func certificate(t *testing.T, address string) tls.Certificate {
+	t.Helper()
+	private, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		NotAfter:     time.Now().Add(time.Hour),
+		IPAddresses:  []net.IP{net.ParseIP(address)},
+	}
+	signed, err := x509.CreateCertificate(rand.Reader, template, template, private.Public(), private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{signed}, PrivateKey: private}
+}
 
 func key(t *testing.T) *ecdh.PrivateKey {
 	t.Helper()
@@ -125,6 +159,13 @@ func stoppableServer(t *testing.T) (conf string, stop func()) {
 
 func server(t *testing.T) (conf string, stop func(), inside *netstack.Net) {
 	t.Helper()
+	return serverThat(t, new(atomic.Bool))
+}
+
+// serverThat closes every secure connection without an answer while refuses is set.
+func serverThat(t *testing.T, refuses *atomic.Bool) (conf string, stop func(), inside *netstack.Net) {
+	t.Helper()
+	secure := &tls.Config{Certificates: []tls.Certificate{certificate(t, "10.9.0.1")}}
 	serverKey, clientKey := key(t), key(t)
 	addr := netip.MustParseAddr("10.9.0.1")
 	tun, stack, err := netstack.CreateNetTUN([]netip.Addr{addr}, nil, defaultMTU)
@@ -146,7 +187,7 @@ func server(t *testing.T) (conf string, stop func(), inside *netstack.Net) {
 	if err = dev.Up(); err != nil {
 		t.Fatal(err)
 	}
-	web, err := stack.ListenTCP(&net.TCPAddr{Port: 80})
+	web, err := stack.ListenTCP(netip.AddrPortFrom(netip.Addr{}, 80))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +202,7 @@ func server(t *testing.T) (conf string, stop func(), inside *netstack.Net) {
 		body, _ := io.ReadAll(r.Body)
 		fmt.Fprintf(w, "%s from %s", bytes.ToUpper(body), strings.Split(r.RemoteAddr, ":")[0])
 	}))
-	echo, err := stack.ListenTCP(&net.TCPAddr{Port: 443})
+	echo, err := stack.ListenTCP(netip.AddrPortFrom(netip.Addr{}, 443))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +212,15 @@ func server(t *testing.T) (conf string, stop func(), inside *netstack.Net) {
 			if err != nil {
 				return
 			}
-			go func() { defer c.Close(); io.Copy(c, c) }()
+			go func() {
+				defer c.Close()
+				r := bufio.NewReader(c)
+				if first, err := r.Peek(1); err != nil || first[0] != tlsHandshake {
+					io.Copy(c, r)
+				} else if !refuses.Load() {
+					_ = tls.Server(readerConn{c, r}, secure).Handshake()
+				}
+			}()
 		}
 	}()
 	return fmt.Sprintf("[Interface]\nPrivateKey=%s\nAddress=10.9.0.2/32\n[Peer]\nPublicKey=%s\nEndpoint=127.0.0.1:%d\nAllowedIPs=0.0.0.0/0\n",
@@ -234,6 +283,7 @@ func TestConnectCarriesLargeData(t *testing.T) {
 	}
 	sent := make([]byte, 4<<20)
 	rand.Read(sent)
+	sent[0] = 'x' // Not the start of a secure connection.
 	go func() { c.Write(sent); c.(*net.TCPConn).CloseWrite() }()
 	c.SetReadDeadline(time.Now().Add(30 * time.Second))
 	got, err := io.ReadAll(r)
@@ -574,7 +624,7 @@ func TestNamesAreAskedOnce(t *testing.T) {
 func fakeServerWithDNS(t *testing.T, asked *atomic.Int32) string {
 	t.Helper()
 	conf, _, stack := server(t)
-	dns, err := stack.ListenUDP(&net.UDPAddr{Port: 53})
+	dns, err := stack.ListenUDP(netip.AddrPortFrom(netip.Addr{}, 53))
 	if err != nil {
 		t.Fatal(err)
 	}
