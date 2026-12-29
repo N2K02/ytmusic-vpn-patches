@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -34,8 +35,12 @@ const (
 	suspectPause      = 10 * time.Second
 	slowDial          = 4 * time.Second // When to check the VPN, without giving up the connection.
 
-	// ProbeTarget is what a VPN has to reach to be useful in this app.
-	ProbeTarget = "www.youtube.com:443"
+	// Up to this many bytes are no answer to the start of a secure connection, but at most a refusal.
+	refusalSize = 7
+
+	// ProbeTarget is what a VPN has to reach to be useful in this app. The app asks it for everything
+	// it shows, so its name is one of FirstHosts, which are looked up anyway.
+	ProbeTarget = "youtubei.googleapis.com:443"
 )
 
 // Log receives what the engine does. It never gets keys, addresses or websites.
@@ -44,6 +49,7 @@ var Log = func(string) {}
 var (
 	errSwitched = errors.New("another server was chosen")
 	errOffline  = errors.New("the phone has no network")
+	errRefused  = errors.New("the server closes secure connections")
 )
 
 // Tunnel keeps one of its configurations connected and proxies the app through it.
@@ -73,6 +79,7 @@ type Tunnel struct {
 	failures int // How often in a row no server worked.
 	waiting  int // Connections that wait for the VPN.
 	open     int // Connections that use the VPN.
+	refused  int // Connections that were closed instead of answered, since the last check.
 }
 
 // Start listens immediately and connects in the background, so the caller can configure the
@@ -192,7 +199,7 @@ func (t *Tunnel) current() *session {
 func (t *Tunnel) publish(s *session, reason string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.session, t.lastErr = s, reason
+	t.session, t.lastErr, t.refused = s, reason, 0
 	close(t.changed)
 	t.changed = make(chan struct{})
 }
@@ -442,6 +449,9 @@ func (t *Tunnel) watch(s *session, choice int) (verified bool, err error) {
 				if offline {
 					return false, errOffline
 				}
+				if errors.Is(err, errRefused) {
+					return verified, err
+				}
 				if verified {
 					return true, errors.New("the server stopped responding")
 				}
@@ -457,6 +467,9 @@ func (t *Tunnel) watch(s *session, choice int) (verified bool, err error) {
 			pause, suspect = nil, t.suspect
 		case <-suspect:
 			suspect = nil
+			if closed := t.takeRefused(); closed > 0 {
+				Log(fmt.Sprintf("%s: checking it, as %d connections were closed", t.describe(s.config), closed))
+			}
 			if t.reachable(s.config) {
 				checked = s.check(t.probe)
 			} else {
@@ -700,17 +713,43 @@ func (t *Tunnel) handle(client net.Conn) {
 	}
 
 	done := make(chan struct{})
+	var asked, left atomic.Bool // Whether the app sent something, and whether it finished first.
 	go func() {
 		defer close(done)
-		_, _ = io.Copy(server, reader)
+		_, _ = io.Copy(noticing{server, &asked}, reader)
+		left.Store(true)
 		closeWrite(server)
 	}()
-	_, _ = io.Copy(client, server)
+	answered, _ := io.Copy(client, server)
+	if answered <= refusalSize && asked.Load() && !left.Load() {
+		// One website can do that, or a VPN server that lets nothing through. The check finds out.
+		t.count(&t.refused, 1)
+		signal(t.suspect)
+	}
 	closeWrite(client)
 	// The server is finished, so there is nothing left to wait for.
 	_ = client.Close()
 	_ = server.Close()
 	<-done
+}
+
+// noticing is a writer that remembers whether anything was written.
+type noticing struct {
+	io.Writer
+	used *atomic.Bool
+}
+
+func (n noticing) Write(data []byte) (int, error) {
+	n.used.Store(true)
+	return n.Writer.Write(data)
+}
+
+func (t *Tunnel) takeRefused() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	refused := t.refused
+	t.refused = 0
+	return refused
 }
 
 func (t *Tunnel) count(connections *int, change int) {

@@ -55,7 +55,7 @@ final class VpnSwitch {
             }));
             if (failed) {
                 Log.i(VpnPatch.TAG, wanted.name + " did not work, using " + active.name);
-                String text = VpnDetails.place(wanted.name) + " did not respond. Back on "
+                String text = VpnDetails.place(wanted.name) + " did not work. Back on "
                         + VpnDetails.place(active.name) + ".";
                 new Handler(Looper.getMainLooper()).post(
                         () -> Toast.makeText(context, text, Toast.LENGTH_LONG).show());

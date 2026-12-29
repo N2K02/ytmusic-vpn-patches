@@ -59,6 +59,17 @@ func TestNetworkOfTheDevice(t *testing.T) {
 			t.Errorf("%s: the network is %s", endpoint, want)
 		}
 	}
+	if want == "on" {
+		// The real website that decides whether a server works has to pass the check of the engine.
+		c, err := net.DialTimeout("tcp", ProbeTarget, dialTimeout)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		if err = greet(t.Context(), c, ProbeTarget); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestTheProxySendsNoKeepalive(t *testing.T) {
@@ -277,7 +288,7 @@ func TestANewNetworkFindsADeadServer(t *testing.T) {
 
 func TestANewNetworkLeavesAnIdleVPNAlone(t *testing.T) {
 	t.Parallel()
-	phone := newPhone(t, fakeServer(t))
+	phone := newPhone(t, fakeServerWithDNS(t, new(atomic.Int32))) // Unanswered names are asked for again.
 	phone.on.Store(true)
 	tunnel := phone.start(t)
 	waitFor(t, "connected", func() bool { return tunnel.Status() == "connected" })
