@@ -1,3 +1,9 @@
+## [1.1.1-dev.1](https://github.com/N2K02/ytmusic-vpn-patches/compare/v1.1.0...v1.1.1-dev.1) (2026-12-29)
+
+### 🐛 Bug Fixes
+
+* **YouTube Music - Built-in VPN:** Fix a crash while music plays, and rest without a network ([9cd28fa](https://github.com/N2K02/ytmusic-vpn-patches/commit/9cd28fa94c39112722408d9c2ad4967b5e39d183))
+
 ## [1.1.0](https://github.com/N2K02/ytmusic-vpn-patches/compare/v1.0.0...v1.1.0) (2026-12-28)
 
 ### ✨ New Features

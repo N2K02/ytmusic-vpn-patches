@@ -58,7 +58,7 @@ settings, so those have to work with the version as well.
     ./gradlew :extensions:extension:testDebugUnitTest :patches:test buildAndroid
 
 <!-- PATCHES_START -->
-> **[v1.1.0](https://github.com/N2K02/ytmusic-vpn-patches/releases/tag/v1.1.0)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**1 patch** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
+> **[v1.1.1-dev.1](https://github.com/N2K02/ytmusic-vpn-patches/releases/tag/v1.1.1-dev.1)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`dev`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**1 patch** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
 
 | # | App | Patches | Version | Package |
 |---|---|---|---|---|
